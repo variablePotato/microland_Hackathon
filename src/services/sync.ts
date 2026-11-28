@@ -1,4 +1,4 @@
-import { supabase } from './supabase';
+import { supabase, isSupabaseConfigured } from './supabase';
 import { offlineService } from './offline';
 import type { SyncQueueItem } from '@/types';
 
@@ -6,7 +6,7 @@ class SyncService {
   private syncing = false;
 
   async syncPendingChanges(): Promise<{ synced: number; failed: number }> {
-    if (this.syncing) return { synced: 0, failed: 0 };
+    if (this.syncing || !isSupabaseConfigured) return { synced: 0, failed: 0 };
     this.syncing = true;
     let synced = 0, failed = 0;
     try {
@@ -46,6 +46,7 @@ class SyncService {
   }
 
   async pullLatestData(userId: string): Promise<void> {
+    if (!isSupabaseConfigured) return;
     try {
       const { data: meds } = await supabase.from('medications').select('*').eq('user_id', userId).eq('is_active', true);
       if (meds && meds.length > 0) await offlineService.cacheMedications(meds);

@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { scheduleService } from '@/features/scheduling/scheduleService';
+import { notificationService } from '@/services/notifications';
 import DoseCard from '@/components/DoseCard';
 import type { DoseLog } from '@/types';
+import { BellRing } from 'lucide-react';
 
 export default function Schedule() {
   const { user } = useAuth();
@@ -36,9 +38,24 @@ export default function Schedule() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="page-title">Medication Schedule</h1>
-        <p className="text-sm text-gray-500 mt-1">Review dosage timings and mark medications as taken or skipped.</p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="page-title">Medication Schedule</h1>
+          <p className="text-sm text-gray-500 mt-1">Review dosage timings and mark medications as taken or skipped.</p>
+        </div>
+        <button
+          type="button"
+          onClick={() =>
+            notificationService.triggerInstantPing(
+              '💊 MediCare Reminder Test',
+              'This is how your scheduled medication alert will ping on your device!'
+            )
+          }
+          className="btn-secondary text-sm flex items-center gap-2 self-start"
+        >
+          <BellRing size={16} className="text-medicare" />
+          Test Notification Ping
+        </button>
       </div>
 
       <div className="space-y-3">

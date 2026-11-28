@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { medicationService } from '@/features/medication/medicationService';
+import { scheduleService } from '@/features/scheduling/scheduleService';
 import MedicineCard from '@/components/MedicineCard';
-import MedicineForm from '@/components/MedicineForm';
+import MedicineForm, { type MedicineFormSubmitData } from '@/components/MedicineForm';
 import type { Medication } from '@/types';
 import { Plus, Search } from 'lucide-react';
 
@@ -23,12 +24,19 @@ export default function Medicines() {
     loadMeds();
   }, [user]);
 
-  const handleCreateOrUpdate = async (data: Partial<Medication>) => {
+  const handleCreateOrUpdate = async (data: MedicineFormSubmitData) => {
     if (!user) return;
+    const { scheduled_time, meal_relation, ...medData } = data;
     if (editingMed) {
-      await medicationService.update(editingMed.id, data);
+      await medicationService.update(editingMed.id, medData);
     } else {
-      await medicationService.create(user.id, data);
+      const created = await medicationService.create(user.id, medData);
+      await scheduleService.createSchedule({
+        medication_id: created.id,
+        scheduled_time: scheduled_time || '09:00',
+        meal_relation: meal_relation || 'after_meal',
+        frequency: 'daily',
+      });
     }
     setFormOpen(false);
     setEditingMed(null);

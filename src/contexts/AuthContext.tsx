@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { Session, User } from '@supabase/supabase-js';
-import { supabase } from '@/services/supabase';
+import { supabase, isSupabaseConfigured } from '@/services/supabase';
 import type { Profile } from '@/types';
 
 interface AuthContextType {
@@ -23,6 +23,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const fetchProfile = async (userId: string) => {
+    if (!isSupabaseConfigured) return;
     try {
       const { data } = await supabase
         .from('profiles')
@@ -42,6 +43,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const parsed = JSON.parse(cachedUser);
       setUser(parsed.user);
       setProfile(parsed.profile);
+      setLoading(false);
+      return;
+    }
+
+    if (!isSupabaseConfigured) {
       setLoading(false);
       return;
     }
@@ -72,71 +78,74 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signUp = async (email: string, password: string, fullName: string, role: string) => {
-    try {
+    if (isSupabaseConfigured) {
       const { error } = await supabase.auth.signUp({
         email,
         password,
         options: { data: { full_name: fullName, role } },
       });
       if (error) throw error;
-    } catch (e) {
-      // Local fallback mock for demo/offline
-      const mockUser: any = { id: 'demo-' + Date.now(), email };
-      const mockProfile: Profile = {
-        id: mockUser.id,
-        full_name: fullName,
-        role: role as 'patient' | 'caregiver',
-        theme: 'system',
-        timezone: 'Asia/Kolkata',
-        biometric_enabled: false,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
-      localStorage.setItem('medicare_demo_user', JSON.stringify({ user: mockUser, profile: mockProfile }));
-      setUser(mockUser);
-      setProfile(mockProfile);
+      return;
     }
+    const mockUser: any = { id: 'demo-' + Date.now(), email };
+    const mockProfile: Profile = {
+      id: mockUser.id,
+      full_name: fullName,
+      role: role as 'patient' | 'caregiver',
+      theme: 'system',
+      timezone: 'Asia/Kolkata',
+      biometric_enabled: false,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    localStorage.setItem('medicare_demo_user', JSON.stringify({ user: mockUser, profile: mockProfile }));
+    setUser(mockUser);
+    setProfile(mockProfile);
   };
 
   const signIn = async (email: string, password: string) => {
-    try {
+    if (isSupabaseConfigured) {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) throw error;
-    } catch (e) {
-      // Local fallback mock for demo/offline
-      const mockUser: any = { id: 'demo-user-1', email };
-      const mockProfile: Profile = {
-        id: 'demo-user-1',
-        full_name: email.split('@')[0] || 'User',
-        role: 'patient',
-        theme: 'system',
-        timezone: 'Asia/Kolkata',
-        biometric_enabled: false,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
-      localStorage.setItem('medicare_demo_user', JSON.stringify({ user: mockUser, profile: mockProfile }));
-      setUser(mockUser);
-      setProfile(mockProfile);
+      return;
     }
+    const mockUser: any = { id: 'demo-user-1', email };
+    const mockProfile: Profile = {
+      id: 'demo-user-1',
+      full_name: email.split('@')[0] || 'User',
+      role: 'patient',
+      theme: 'system',
+      timezone: 'Asia/Kolkata',
+      biometric_enabled: false,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+    localStorage.setItem('medicare_demo_user', JSON.stringify({ user: mockUser, profile: mockProfile }));
+    setUser(mockUser);
+    setProfile(mockProfile);
   };
 
   const signOut = async () => {
     localStorage.removeItem('medicare_demo_user');
-    await supabase.auth.signOut().catch(() => {});
+    sessionStorage.removeItem('medicare_bio_unlocked');
+    if (isSupabaseConfigured) {
+      await supabase.auth.signOut().catch(() => {});
+    }
     setUser(null);
     setProfile(null);
   };
 
   const updateProfile = async (updates: Partial<Profile>) => {
     if (!user) return;
-    try {
-      await supabase
-        .from('profiles')
-        .update({ ...updates, updated_at: new Date().toISOString() })
-        .eq('id', user.id);
-    } catch (e) {
-      console.warn('Profile update local only', e);
+    if (isSupabaseConfigured) {
+      try {
+        await supabase
+          .from('profiles')
+          .update({ ...updates, updated_at: new Date().toISOString() })
+          .eq('id', user.id);
+      } catch (e) {
+        console.warn('Profile update local only', e);
+      }
     }
     setProfile(prev => {
       const next = prev ? { ...prev, ...updates } : null;

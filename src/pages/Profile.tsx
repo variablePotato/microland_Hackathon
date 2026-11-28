@@ -1,15 +1,20 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
-import { biometricService } from '@/services/biometric';
 import { caregiverService } from '@/features/caregiver/caregiverService';
 import { Fingerprint, Moon, Sun, Monitor, Users, ShieldCheck } from 'lucide-react';
 
 export default function Profile() {
-  const { profile, updateProfile } = useAuth();
+  const { user, profile, updateProfile } = useAuth();
   const { theme, setTheme } = useTheme();
-  const [bioActive, setBioActive] = useState(profile?.biometric_enabled ?? true);
+  const [bioActive, setBioActive] = useState(profile?.biometric_enabled ?? false);
   const [inviteCode, setInviteCode] = useState('');
+
+  useEffect(() => {
+    if (profile) {
+      setBioActive(profile.biometric_enabled);
+    }
+  }, [profile]);
 
   const handleToggleBio = async () => {
     const next = !bioActive;
@@ -18,7 +23,7 @@ export default function Profile() {
   };
 
   const handleGenerateCaregiverInvite = async () => {
-    const code = await caregiverService.generateInviteCode();
+    const code = await caregiverService.generateInviteCode(user?.id);
     setInviteCode(code);
   };
 

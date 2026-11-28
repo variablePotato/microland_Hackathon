@@ -1,3 +1,4 @@
+import { format } from 'date-fns';
 import { supabase, isSupabaseConfigured } from '@/services/supabase';
 import { offlineService } from '@/services/offline';
 import { notificationService } from '@/services/notifications';
@@ -30,7 +31,7 @@ export const scheduleService = {
     }
 
     // Seed sample schedules linked to seeded medications
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = format(new Date(), 'yyyy-MM-dd');
     const defaultTimes = ['08:30', '09:00', '21:30'];
     const defaultMeals: MedicationSchedule['meal_relation'][] = ['with_meal', 'after_meal', 'any'];
 
@@ -93,7 +94,7 @@ export const scheduleService = {
   async getTodayDoses(userId: string): Promise<DoseLog[]> {
     const schedules = await this.getAllSchedules(userId);
     const cachedLogs = await offlineService.getCachedDoseLogs();
-    const today = new Date().toISOString().split('T')[0];
+    const today = format(new Date(), 'yyyy-MM-dd');
 
     const todayLogs: DoseLog[] = schedules.map(s => {
       const existing = cachedLogs.find(l => l.schedule_id === s.id && l.scheduled_for.startsWith(today));
@@ -150,5 +151,21 @@ export const scheduleService = {
     }
 
     return updated.find(d => d.id === doseId);
+  },
+
+  subscribeToDoseLogs(onChange: () => void): () => void {
+    if (!isSupabaseConfigured) return () => {};
+    const channel = supabase
+      .channel('dose-logs-realtime')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'dose_logs' },
+        () => onChange()
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   },
 };

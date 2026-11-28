@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useCaregiverLinks } from '@/features/caregiver/useCaregiverLinks';
+import { caregiverService } from '@/features/caregiver/caregiverService';
 import { useAuth } from '@/contexts/AuthContext';
-import { Users, ShieldCheck, KeyRound, Trash2, CheckCircle2 } from 'lucide-react';
+import { Users, ShieldCheck, KeyRound, Trash2, CheckCircle2, Phone, AlertOctagon } from 'lucide-react';
 
 export default function CaregiverLink() {
   const { profile } = useAuth();
@@ -9,6 +10,16 @@ export default function CaregiverLink() {
   const [inviteCode, setInviteCode] = useState('');
   const [joinCode, setJoinCode] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
+  const savedContact = caregiverService.getEmergencyContact();
+  const [emergencyName, setEmergencyName] = useState(savedContact.name);
+  const [emergencyPhone, setEmergencyPhone] = useState(savedContact.phone);
+  const sosHistory = caregiverService.getSOSHistory();
+
+  const handleSaveEmergencyContact = (e: React.FormEvent) => {
+    e.preventDefault();
+    caregiverService.saveEmergencyContact({ name: emergencyName, phone: emergencyPhone });
+    setStatusMsg('Emergency contact saved for SOS alerts.');
+  };
 
   const handleGenerate = async () => {
     const code = await generateInvite();
@@ -115,6 +126,50 @@ export default function CaregiverLink() {
                 >
                   <Trash2 size={16} />
                 </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Emergency SOS Contact */}
+      <div className="card space-y-4">
+        <h2 className="section-title flex items-center gap-2">
+          <Phone className="text-red-500" size={20} /> Emergency SOS Contact
+        </h2>
+        <form onSubmit={handleSaveEmergencyContact} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <input
+            type="text"
+            required
+            className="input-field"
+            placeholder="Contact Name"
+            value={emergencyName}
+            onChange={(e) => setEmergencyName(e.target.value)}
+          />
+          <input
+            type="tel"
+            required
+            className="input-field"
+            placeholder="Phone Number"
+            value={emergencyPhone}
+            onChange={(e) => setEmergencyPhone(e.target.value)}
+          />
+          <button type="submit" className="btn-primary">
+            Save Contact
+          </button>
+        </form>
+
+        {sosHistory.length > 0 && (
+          <div className="pt-3 border-t border-gray-100 dark:border-gray-700 space-y-2">
+            <p className="text-xs font-semibold text-red-600 flex items-center gap-1">
+              <AlertOctagon size={14} /> Recent SOS Alerts
+            </p>
+            {sosHistory.map((item) => (
+              <div key={item.id} className="text-xs p-2.5 rounded-xl bg-red-50 dark:bg-red-900/20 text-gray-700 dark:text-gray-200">
+                <p className="font-medium">{item.message}</p>
+                <p className="text-[11px] text-gray-400 mt-0.5">
+                  Sent to {item.recipients.join(', ')} · {new Date(item.sent_at).toLocaleString()}
+                </p>
               </div>
             ))}
           </div>

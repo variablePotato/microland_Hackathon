@@ -1,10 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
-import type { Medication } from '@/types';
+import type { Medication, MedicationSchedule } from '@/types';
+
+export interface MedicineFormSubmitData extends Partial<Medication> {
+  scheduled_time?: string;
+  meal_relation?: MedicationSchedule['meal_relation'];
+}
 
 interface MedicineFormProps {
   medication?: Medication | null;
-  onSubmit: (data: Partial<Medication>) => void;
+  onSubmit: (data: MedicineFormSubmitData) => void;
   onClose: () => void;
 }
 
@@ -18,6 +23,8 @@ export default function MedicineForm({ medication, onSubmit, onClose }: Medicine
     refill_threshold: 5,
     instructions: '',
     prescribed_by: '',
+    scheduled_time: '09:00',
+    meal_relation: 'after_meal' as MedicationSchedule['meal_relation'],
   });
 
   useEffect(() => {
@@ -31,6 +38,8 @@ export default function MedicineForm({ medication, onSubmit, onClose }: Medicine
         refill_threshold: medication.refill_threshold,
         instructions: medication.instructions || '',
         prescribed_by: medication.prescribed_by || '',
+        scheduled_time: '09:00',
+        meal_relation: 'after_meal',
       });
     }
   }, [medication]);
@@ -140,6 +149,38 @@ export default function MedicineForm({ medication, onSubmit, onClose }: Medicine
               />
             </div>
           </div>
+
+          {!medication && (
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  Daily Reminder Time
+                </label>
+                <input
+                  type="time"
+                  className="input-field"
+                  value={formData.scheduled_time}
+                  onChange={e => setFormData(d => ({ ...d, scheduled_time: e.target.value }))}
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                  Meal Timing
+                </label>
+                <select
+                  className="input-field"
+                  value={formData.meal_relation}
+                  onChange={e => setFormData(d => ({ ...d, meal_relation: e.target.value as MedicationSchedule['meal_relation'] }))}
+                >
+                  <option value="before_meal">Before meal</option>
+                  <option value="with_meal">With meal</option>
+                  <option value="after_meal">After meal</option>
+                  <option value="empty_stomach">Empty stomach</option>
+                  <option value="any">Any time</option>
+                </select>
+              </div>
+            </div>
+          )}
 
           <div>
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">

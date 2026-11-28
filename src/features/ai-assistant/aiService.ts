@@ -1,5 +1,8 @@
 import { offlineService } from '@/services/offline';
 import { scheduleService } from '@/features/scheduling/scheduleService';
+import { adherenceService } from '@/features/adherence/adherenceService';
+import { medicationService } from '@/features/medication/medicationService';
+import { notificationService } from '@/services/notifications';
 import type { Medication, MedicationSchedule, SafetyConcern, AIActionProposal, ChatMessage } from '@/types';
 
 const KNOWN_INTERACTIONS: Array<{
@@ -84,20 +87,90 @@ export const aiTools = {
     return concerns;
   },
 
+  async get_adherence_summary(userId: string): Promise<{ overall_percent: number; weekly: Array<{ date: string; percent: number; taken: number; missed: number }> }> {
+    const [overall_percent, weeklyData] = await Promise.all([
+      adherenceService.getOverallAdherence(userId),
+      adherenceService.getWeeklyAdherence(userId),
+    ]);
+    return {
+      overall_percent,
+      weekly: weeklyData.map((d) => ({
+        date: d.date,
+        percent: d.percent,
+        taken: d.taken,
+        missed: d.missed,
+      })),
+    };
+  },
+
+  async get_refill_status(userId: string): Promise<Array<{ medicine_name: string; quantity_remaining: number; refill_threshold: number; needs_refill: boolean }>> {
+    const meds = await medicationService.getAll(userId);
+    return meds.map((m) => ({
+      medicine_name: m.medicine_name,
+      quantity_remaining: m.quantity_remaining,
+      refill_threshold: m.refill_threshold,
+      needs_refill: m.quantity_remaining <= m.refill_threshold,
+    }));
+  },
+
   async save_approved_reminders(
-    _userId: string,
+    userId: string,
     proposal: AIActionProposal
   ): Promise<void> {
-    const schedules = (proposal.proposed_action as any).schedules;
+    const action = proposal.proposed_action as any;
+    const newMeds = action.new_medicines;
+    const schedules = action.schedules;
+    let totalScheduled = 0;
+
+    if (newMeds && Array.isArray(newMeds)) {
+      for (const nm of newMeds) {
+        const createdMed = await medicationService.create(userId, {
+          medicine_name: nm.medicine_name,
+          prescribed_dosage: nm.prescribed_dosage || '1 dose',
+          instructions: nm.instructions || nm.meal_relation?.replace(/_/g, ' '),
+          quantity_remaining: 30,
+          refill_threshold: 5,
+        });
+        const createdSched = await scheduleService.createSchedule({
+          medication_id: createdMed.id,
+          scheduled_time: nm.time || '09:00',
+          meal_relation: nm.meal_relation || 'any',
+          frequency: 'daily',
+        });
+        totalScheduled++;
+        const leadMins = Number(nm.remind_before_minutes) || 0;
+        if (leadMins > 0) {
+          await notificationService.scheduleMedicineReminder(createdSched, createdMed, leadMins);
+        }
+      }
+    }
+
     if (schedules && Array.isArray(schedules)) {
+      const meds = await offlineService.getCachedMedications();
       for (const item of schedules) {
-        await scheduleService.createSchedule({
+        const created = await scheduleService.createSchedule({
           medication_id: item.medication_id,
           scheduled_time: item.time,
           meal_relation: item.meal_relation || 'any',
           frequency: 'daily',
         });
+        totalScheduled++;
+
+        const leadMins = Number(item.remind_before_minutes) || 0;
+        if (leadMins > 0) {
+          const med = meds.find((m) => m.id === item.medication_id);
+          if (med) {
+            await notificationService.scheduleMedicineReminder(created, med, leadMins);
+          }
+        }
       }
+    }
+
+    if (totalScheduled > 0) {
+      await notificationService.triggerInstantPing(
+        '💊 MediCare Reminders Active',
+        `Scheduled ${totalScheduled} medication reminder(s) on your device.`
+      );
     }
   },
 };
@@ -111,7 +184,16 @@ interface GeminiStructuredOutput {
     prescribed_dosage: string;
     time: string;
     meal_relation: 'before_meal' | 'after_meal' | 'with_meal' | 'empty_stomach' | 'any';
+    remind_before_minutes?: number;
     reason?: string;
+  }>;
+  proposed_new_medicines?: Array<{
+    medicine_name: string;
+    prescribed_dosage: string;
+    time: string;
+    meal_relation: 'before_meal' | 'after_meal' | 'with_meal' | 'empty_stomach' | 'any';
+    remind_before_minutes?: number;
+    instructions?: string;
   }>;
 }
 
@@ -125,8 +207,8 @@ TONE & STYLE:
 STRICT SAFETY GUARDRAILS (BOUNDED AGENTIC AI):
 1. NEVER diagnose conditions, prescribe new medicines, or tell the user to change/double a missed dose.
 2. Always frame drug interaction notes or precautions as gentle reminders to **"ask your doctor or pharmacist"**.
-3. Only reference medicines that are actually in the user's saved medication context (or explicitly mentioned by the user). If a medicine isn't in their list, say so clearly and offer to help once they add it.
-4. You CANNOT save schedules directly — you can only propose a schedule for the user to review and approve.
+3. If the user asks to add a NEW medicine that is not in their saved_medications list yet (e.g. "add o2 for 6 pm after meal"), put it in "proposed_new_medicines" with "should_propose_schedule": true so they can confirm and add it with one tap!
+4. You CANNOT save medicines or schedules directly — you can only propose them for the user to review and approve.
 
 OUTPUT FORMAT:
 Always respond with valid JSON matching this exact schema (no markdown fences):
@@ -140,26 +222,105 @@ Always respond with valid JSON matching this exact schema (no markdown fences):
       "prescribed_dosage": "Dosage",
       "time": "HH:MM in 24-hour format e.g. 08:30",
       "meal_relation": "before_meal | after_meal | with_meal | empty_stomach | any",
+      "remind_before_minutes": 0,
       "reason": "Short friendly explanation for this timing"
+    }
+  ],
+  "proposed_new_medicines": [
+    {
+      "medicine_name": "New medicine name requested by user",
+      "prescribed_dosage": "Dosage if mentioned else 1 dose",
+      "time": "HH:MM in 24-hour format e.g. 18:00",
+      "meal_relation": "before_meal | after_meal | with_meal | empty_stomach | any",
+      "remind_before_minutes": 0,
+      "instructions": "Short instruction e.g. Take after meal"
     }
   ]
 }
-Set "should_propose_schedule": true ONLY when the user asks to create, organize, optimize, or set up a schedule/reminders. For general questions, set "should_propose_schedule": false and "proposed_schedules": [].`;
+Set "remind_before_minutes" to e.g. 20 if the user asks for an early alert like "alert me 20 minutes before", otherwise 0.
+Set "should_propose_schedule": true ONLY when the user asks to add a medicine, create, organize, optimize, or set up a schedule/reminders.`;
+
+function extractTime24h(text: string): string | null {
+  const m = text.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
+  if (m) {
+    let h = parseInt(m[1], 10);
+    const min = m[2] ? parseInt(m[2], 10) : 0;
+    const ampm = m[3].toLowerCase();
+    if (ampm === 'pm' && h < 12) h += 12;
+    if (ampm === 'am' && h === 12) h = 0;
+    return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+  }
+  const m24 = text.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+  return m24 ? `${m24[1].padStart(2, '0')}:${m24[2]}` : null;
+}
 
 function buildLocalFallbackResponse(
   userId: string,
   userPrompt: string,
   medications: Medication[],
   concerns: SafetyConcern[],
-  reasonNote: string
+  reasonNote: string,
+  history: ChatMessage[] = []
 ): { message: string; proposal?: AIActionProposal } {
+  const combinedPrompt = [
+    ...history.filter((h) => h.role === 'user').slice(-2).map((h) => h.content),
+    userPrompt,
+  ].join(' ');
   const lower = userPrompt.toLowerCase();
   const wantsSchedule =
     lower.includes('schedule') ||
     lower.includes('reminder') ||
     lower.includes('plan') ||
     lower.includes('routine') ||
-    lower.includes('when should');
+    lower.includes('when should') ||
+    lower.includes('add ') ||
+    lower.includes('new medicine') ||
+    lower.includes('set ') ||
+    /\b\d{1,2}(:\d{2})?\s*(am|pm)\b/i.test(userPrompt);
+
+  // Check if user is trying to add a specific new medicine (e.g. "add o2 for 6 pm after meal")
+  const addMatch = combinedPrompt.match(/\badd\s+([a-zA-Z0-9_-]{2,30})/i);
+  if (addMatch) {
+    const requestedName = addMatch[1];
+    const alreadySaved = medications.find(
+      (m) => m.medicine_name.toLowerCase() === requestedName.toLowerCase()
+    );
+    const parsedTime = extractTime24h(combinedPrompt) || '18:00';
+    const mealRelation = /before\s+meal/i.test(combinedPrompt)
+      ? 'before_meal'
+      : /with\s+meal/i.test(combinedPrompt)
+      ? 'with_meal'
+      : /empty\s+stomach/i.test(combinedPrompt)
+      ? 'empty_stomach'
+      : 'after_meal';
+
+    if (!alreadySaved) {
+      const summary = `• Add new medicine: **${requestedName}** (1 dose) at **${parsedTime}** [${mealRelation.replace(/_/g, ' ')}]`;
+      const proposal: AIActionProposal = {
+        id: crypto.randomUUID(),
+        user_id: userId,
+        action_type: 'create_schedule',
+        proposed_action: {
+          new_medicines: [
+            {
+              medicine_name: requestedName,
+              prescribed_dosage: '1 dose',
+              time: parsedTime,
+              meal_relation: mealRelation,
+              instructions: `Take ${mealRelation.replace(/_/g, ' ')}`,
+            },
+          ],
+        },
+        explanation: summary,
+        status: 'pending',
+        created_at: new Date().toISOString(),
+      };
+      return {
+        message: `I've prepared a proposal to add **${requestedName}** and set a daily reminder at **${parsedTime}** (${mealRelation.replace(/_/g, ' ')}).\n\nPlease confirm with your doctor or pharmacist if this is a new prescription, and click **Approve & Set Reminders** below to save it.\n\n*(${reasonNote})*`,
+        proposal,
+      };
+    }
+  }
 
   if (medications.length === 0) {
     return {
@@ -234,6 +395,8 @@ export async function getAIResponse(
   const medications = await aiTools.get_medications();
   const existingSchedules = await aiTools.get_schedule(userId);
   const concerns = await aiTools.check_safety_concerns(medications);
+  const adherenceSummary = await aiTools.get_adherence_summary(userId);
+  const refillStatus = await aiTools.get_refill_status(userId);
 
   const apiKey = getGeminiApiKey();
 
@@ -269,6 +432,8 @@ export async function getAIResponse(
       description: c.description,
       recommendation: c.recommendation,
     })),
+    adherence_summary: adherenceSummary,
+    refill_status: refillStatus,
   };
 
   const recentHistory = history
@@ -288,14 +453,15 @@ export async function getAIResponse(
     ],
   };
 
-  const models = ['gemini-3.8-flash', 'gemma-4-26b-a4b-it'];
+  const models = ['gemma-4-26b-a4b-it', 'gemma-4-26b-a4b-it'];
   let res: Response | null = null;
   let lastStatus = 0;
 
-  for (const model of models) {
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 15000);
+    const timeoutId = setTimeout(() => controller.abort(), 25000);
 
     try {
       res = await fetch(endpoint, {
@@ -317,6 +483,9 @@ export async function getAIResponse(
 
       if (res.ok) break;
       lastStatus = res.status;
+      if (res.status === 503 || res.status === 429) {
+        await new Promise((r) => setTimeout(r, 1200));
+      }
     } catch {
       clearTimeout(timeoutId);
       res = null;
@@ -329,7 +498,8 @@ export async function getAIResponse(
       userPrompt,
       medications,
       concerns,
-      `Live Gemini is temporarily busy (${lastStatus || 'timeout'}), so MediCare's offline agent answered safely`
+      `Live Gemini is temporarily busy (${lastStatus || 'timeout'}), so MediCare's offline agent answered safely`,
+      history
     );
   }
 
@@ -371,35 +541,34 @@ export async function getAIResponse(
     return { message: rawText };
   }
 
-  if (
-    parsed.should_propose_schedule &&
-    Array.isArray(parsed.proposed_schedules) &&
-    parsed.proposed_schedules.length > 0
-  ) {
-    const validSchedules = parsed.proposed_schedules.filter((s) =>
-      medications.some((m) => m.id === s.medication_id)
-    );
+  const validSchedules = (parsed.proposed_schedules || []).filter((s) =>
+    medications.some((m) => m.id === s.medication_id)
+  );
+  const newMeds = Array.isArray(parsed.proposed_new_medicines) ? parsed.proposed_new_medicines : [];
 
-    if (validSchedules.length > 0) {
-      const proposalSummary = validSchedules
-        .map(
-          (s) =>
-            `• ${s.time} — ${s.medication_name} (${s.prescribed_dosage}) [${s.meal_relation.replace(/_/g, ' ')}]${s.reason ? ` — ${s.reason}` : ''}`
-        )
-        .join('\n');
+  if (parsed.should_propose_schedule && (validSchedules.length > 0 || newMeds.length > 0)) {
+    const summaryParts = [
+      ...newMeds.map(
+        (nm) =>
+          `• Add new medicine: ${nm.medicine_name} (${nm.prescribed_dosage || '1 dose'}) at ${nm.time} [${nm.meal_relation.replace(/_/g, ' ')}]`
+      ),
+      ...validSchedules.map(
+        (s) =>
+          `• ${s.time} — ${s.medication_name} (${s.prescribed_dosage}) [${s.meal_relation.replace(/_/g, ' ')}]${s.reason ? ` — ${s.reason}` : ''}`
+      ),
+    ];
 
-      const proposal: AIActionProposal = {
-        id: crypto.randomUUID(),
-        user_id: userId,
-        action_type: 'create_schedule',
-        proposed_action: { schedules: validSchedules },
-        explanation: proposalSummary,
-        status: 'pending',
-        created_at: new Date().toISOString(),
-      };
+    const proposal: AIActionProposal = {
+      id: crypto.randomUUID(),
+      user_id: userId,
+      action_type: 'create_schedule',
+      proposed_action: { schedules: validSchedules, new_medicines: newMeds },
+      explanation: summaryParts.join('\n'),
+      status: 'pending',
+      created_at: new Date().toISOString(),
+    };
 
-      return { message: parsed.reply, proposal };
-    }
+    return { message: parsed.reply, proposal };
   }
 
   return { message: parsed.reply };

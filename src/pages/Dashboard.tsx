@@ -38,6 +38,10 @@ export default function Dashboard() {
 
   useEffect(() => {
     loadData();
+    const unsubscribe = scheduleService.subscribeToDoseLogs(() => {
+      loadData();
+    });
+    return unsubscribe;
   }, [user]);
 
   const handleMarkTaken = async (id: string) => {

@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { getAIResponse, approveProposal, rejectProposal, getGeminiApiKey, setGeminiApiKey } from '@/features/ai-assistant/aiService';
+import { speechService } from '@/services/speech';
 import AIProposalCard from '@/components/AIProposalCard';
 import type { ChatMessage } from '@/types';
-import { Send, Bot, User, Sparkles, KeyRound, CheckCircle2 } from 'lucide-react';
+import { Send, Bot, User, Sparkles, KeyRound, CheckCircle2, Mic, MicOff, Volume2 } from 'lucide-react';
 
 export default function AIAssistant() {
   const { user } = useAuth();
@@ -21,6 +22,22 @@ export default function AIAssistant() {
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [hasKey, setHasKey] = useState(() => Boolean(getGeminiApiKey()));
   const [showKeyForm, setShowKeyForm] = useState(() => !getGeminiApiKey());
+  const [listening, setListening] = useState(false);
+
+  const handleVoiceInput = () => {
+    if (listening) return;
+    setListening(true);
+    speechService.listen(
+      (transcript) => {
+        setListening(false);
+        setInput(transcript);
+        handleSend(transcript);
+      },
+      () => {
+        setListening(false);
+      }
+    );
+  };
 
   const handleSaveKey = (e: React.FormEvent) => {
     e.preventDefault();
@@ -168,6 +185,17 @@ export default function AIAssistant() {
             >
               <div className="whitespace-pre-line">{msg.content}</div>
 
+              {msg.role === 'assistant' && speechService.isSynthesisSupported() && (
+                <button
+                  type="button"
+                  onClick={() => speechService.speak(msg.content)}
+                  className="mt-2 inline-flex items-center gap-1 text-xs text-purple-600 dark:text-purple-400 hover:underline"
+                  title="Read aloud"
+                >
+                  <Volume2 size={14} /> Read aloud
+                </button>
+              )}
+
               {msg.proposal && (
                 <AIProposalCard
                   proposal={msg.proposal}
@@ -203,10 +231,24 @@ export default function AIAssistant() {
         <input
           type="text"
           className="input-field flex-1"
-          placeholder="Ask anything about your medicines, timings, or precautions..."
+          placeholder="Ask anything or tap the mic to speak..."
           value={input}
           onChange={(e) => setInput(e.target.value)}
         />
+        {speechService.isRecognitionSupported() && (
+          <button
+            type="button"
+            onClick={handleVoiceInput}
+            className={`px-4 rounded-xl border transition-all flex items-center justify-center ${
+              listening
+                ? 'bg-red-500 text-white border-red-500 animate-pulse'
+                : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50'
+            }`}
+            title="Voice input"
+          >
+            {listening ? <MicOff size={18} /> : <Mic size={18} />}
+          </button>
+        )}
         <button
           type="submit"
           disabled={loading || !input.trim()}

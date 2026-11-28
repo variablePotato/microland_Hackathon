@@ -26,7 +26,7 @@ export const adherenceService = {
         const taken = dayLogs.filter((l) => l.status === 'taken').length;
         const missed = dayLogs.filter((l) => l.status === 'missed').length;
         const skipped = dayLogs.filter((l) => l.status === 'skipped').length;
-        const total = dayLogs.length;
+        const total = taken + missed + skipped;
         result.push({
           date: format(date, 'EEE'),
           taken,

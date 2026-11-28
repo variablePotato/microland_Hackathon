@@ -93,16 +93,18 @@ export const medicationService = {
       updated_at: new Date().toISOString(),
     };
 
-    try {
-      await supabase.from('medications').insert(newMed);
-    } catch {
-      await offlineService.addToSyncQueue({
-        table_name: 'medications',
-        operation: 'insert',
-        record_id: newMed.id,
-        data: newMed as any,
-        created_at: new Date().toISOString(),
-      });
+    if (isSupabaseConfigured) {
+      try {
+        await supabase.from('medications').insert(newMed);
+      } catch {
+        await offlineService.addToSyncQueue({
+          table_name: 'medications',
+          operation: 'insert',
+          record_id: newMed.id,
+          data: newMed as any,
+          created_at: new Date().toISOString(),
+        });
+      }
     }
 
     const current = await offlineService.getCachedMedications();
@@ -115,16 +117,18 @@ export const medicationService = {
     const updated = current.map(m => m.id === id ? { ...m, ...updates, updated_at: new Date().toISOString() } : m);
     await offlineService.cacheMedications(updated);
 
-    try {
-      await supabase.from('medications').update(updates).eq('id', id);
-    } catch {
-      await offlineService.addToSyncQueue({
-        table_name: 'medications',
-        operation: 'update',
-        record_id: id,
-        data: updates,
-        created_at: new Date().toISOString(),
-      });
+    if (isSupabaseConfigured) {
+      try {
+        await supabase.from('medications').update(updates).eq('id', id);
+      } catch {
+        await offlineService.addToSyncQueue({
+          table_name: 'medications',
+          operation: 'update',
+          record_id: id,
+          data: updates,
+          created_at: new Date().toISOString(),
+        });
+      }
     }
 
     return updated.find(m => m.id === id)!;
@@ -135,16 +139,26 @@ export const medicationService = {
     const filtered = current.filter(m => m.id !== id);
     await offlineService.cacheMedications(filtered);
 
-    try {
-      await supabase.from('medications').update({ is_active: false }).eq('id', id);
-    } catch {
-      await offlineService.addToSyncQueue({
-        table_name: 'medications',
-        operation: 'update',
-        record_id: id,
-        data: { is_active: false },
-        created_at: new Date().toISOString(),
-      });
+    const schedules = await offlineService.getCachedSchedules();
+    const remainingSchedules = schedules.filter(s => s.medication_id !== id);
+    await offlineService.cacheSchedules(remainingSchedules);
+
+    const logs = await offlineService.getCachedDoseLogs();
+    const validScheduleIds = new Set(remainingSchedules.map(s => s.id));
+    await offlineService.cacheDoseLogs(logs.filter(l => validScheduleIds.has(l.schedule_id)));
+
+    if (isSupabaseConfigured) {
+      try {
+        await supabase.from('medications').update({ is_active: false }).eq('id', id);
+      } catch {
+        await offlineService.addToSyncQueue({
+          table_name: 'medications',
+          operation: 'update',
+          record_id: id,
+          data: { is_active: false },
+          created_at: new Date().toISOString(),
+        });
+      }
     }
   },
 

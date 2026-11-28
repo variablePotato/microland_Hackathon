@@ -19,7 +19,7 @@ Deno.serve(async (req) => {
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
     );
 
-    const { patient_id, medicine_name, scheduled_time } = await req.json();
+    const { type, patient_id, medicine_name, scheduled_time, message } = await req.json();
 
     const { data: links = [] } = await supabase
       .from('caregiver_links')
@@ -42,6 +42,13 @@ Deno.serve(async (req) => {
     const fcmServerKey = Deno.env.get('FCM_SERVER_KEY');
     let sent = 0;
 
+    const notifTitle =
+      type === 'sos_alert' ? '🚨 EMERGENCY SOS ALERT' : 'MediCare Missed Dose Alert';
+    const notifBody =
+      type === 'sos_alert'
+        ? message || 'Patient triggered an emergency SOS alert!'
+        : `Patient missed ${medicine_name} scheduled at ${scheduled_time}.`;
+
     if (fcmServerKey) {
       for (const t of tokens) {
         await fetch('https://fcm.googleapis.com/fcm/send', {
@@ -52,9 +59,10 @@ Deno.serve(async (req) => {
           },
           body: JSON.stringify({
             to: t.fcm_token,
+            priority: 'high',
             notification: {
-              title: 'MediCare Missed Dose Alert',
-              body: `Patient missed ${medicine_name} scheduled at ${scheduled_time}.`,
+              title: notifTitle,
+              body: notifBody,
             },
           }),
         });
