@@ -41,11 +41,17 @@ export default function Dashboard() {
   }, [user]);
 
   const handleMarkTaken = async (id: string) => {
+    setTodayDoses(prev =>
+      prev.map(d => d.id === id ? { ...d, status: 'taken', marked_at: new Date().toISOString() } : d)
+    );
     await scheduleService.markDose(id, 'taken');
     loadData();
   };
 
   const handleMarkSkipped = async (id: string) => {
+    setTodayDoses(prev =>
+      prev.map(d => d.id === id ? { ...d, status: 'skipped', marked_at: new Date().toISOString() } : d)
+    );
     await scheduleService.markDose(id, 'skipped');
     loadData();
   };
@@ -146,14 +152,16 @@ export default function Dashboard() {
               </div>
             ) : (
               todayDoses.map(dose => (
-                <DoseCard
-                  key={dose.id}
-                  dose={dose}
-                  schedule={dose.schedule!}
-                  medication={dose.schedule!.medication!}
-                  onMarkTaken={handleMarkTaken}
-                  onMarkSkipped={handleMarkSkipped}
-                />
+                dose.schedule && dose.schedule.medication ? (
+                  <DoseCard
+                    key={dose.id}
+                    dose={dose}
+                    schedule={dose.schedule}
+                    medication={dose.schedule.medication}
+                    onMarkTaken={handleMarkTaken}
+                    onMarkSkipped={handleMarkSkipped}
+                  />
+                ) : null
               ))
             )}
           </div>

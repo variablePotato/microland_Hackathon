@@ -1,6 +1,4 @@
-// Supabase Edge Function: Agentic AI Orchestrator
-// Runs server-side with scoped tools and human-in-the-loop proposals.
-
+// Supabase Edge Function: Agentic AI Orchestrator with Gemini API
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const corsHeaders = {
@@ -51,58 +49,79 @@ Deno.serve(async (req) => {
     }
 
     const { goal } = await req.json();
+    const geminiKey = Deno.env.get('GEMINI_API_KEY');
 
-    // Tool 1: get_medications
     const { data: medications = [] } = await supabase
       .from('medications')
       .select('*')
       .eq('user_id', user.id)
       .eq('is_active', true);
 
-    // Tool 2: get_schedule
     const { data: schedules = [] } = await supabase
       .from('medication_schedules')
       .select('*, medication:medications!inner(*)')
       .eq('medication.user_id', user.id)
       .eq('is_active', true);
 
-    // Tool 3: check_safety_concerns
     const names = medications.map((m: any) => m.medicine_name.toLowerCase());
     const concerns = KNOWN_INTERACTIONS.filter(
       (i) => i.drugs.filter((d) => names.some((n: string) => n.includes(d))).length >= 2
     );
 
-    // Tool 4: propose_reminders (not saved until user approves)
-    const defaultTimes = ['08:30', '13:00', '20:30'];
-    const proposed = medications.map((m: any, idx: number) => ({
-      medication_id: m.id,
-      medication_name: m.medicine_name,
-      prescribed_dosage: m.prescribed_dosage,
-      time: defaultTimes[idx % defaultTimes.length],
-      meal_relation: 'with_meal',
-    }));
+    let replyText = '';
+    let proposedSchedules: any[] = [];
 
-    const explanation = [
-      `Goal: ${goal || 'Create medication schedule & safety review'}`,
-      `Found ${medications.length} active medicines and ${schedules.length} existing schedules.`,
-      concerns.length > 0
-        ? `Flagged ${concerns.length} interaction note(s) to ask your doctor/pharmacist.`
-        : 'No known interactions found in local table (ask your pharmacist to confirm).',
-    ].join('\n');
+    if (geminiKey) {
+      const geminiRes = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            system_instruction: {
+              parts: [{
+                text: 'You are MediCare, a warm elderly care assistant. Reply in JSON with keys: reply (string), should_propose_schedule (boolean), proposed_schedules (array of {medication_id, medication_name, prescribed_dosage, time, meal_relation, reason}). Always advise asking a doctor or pharmacist for medical changes.',
+              }],
+            },
+            contents: [{
+              role: 'user',
+              parts: [{
+                text: `Context: ${JSON.stringify({ medications, schedules, concerns })}\nUser message: ${goal}`,
+              }],
+            }],
+            generationConfig: { temperature: 0.7, responseMimeType: 'application/json' },
+          }),
+        }
+      );
 
-    const { data: proposal } = await supabase
-      .from('ai_action_proposals')
-      .insert({
-        user_id: user.id,
-        action_type: 'create_schedule',
-        proposed_action: { schedules: proposed, concerns },
-        explanation,
-        status: 'pending',
-      })
-      .select()
-      .single();
+      const geminiJson = await geminiRes.json();
+      const raw = geminiJson?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        replyText = parsed.reply || '';
+        if (parsed.should_propose_schedule && Array.isArray(parsed.proposed_schedules)) {
+          proposedSchedules = parsed.proposed_schedules;
+        }
+      }
+    }
 
-    return new Response(JSON.stringify({ proposal, concerns }), {
+    let proposal = null;
+    if (proposedSchedules.length > 0) {
+      const { data } = await supabase
+        .from('ai_action_proposals')
+        .insert({
+          user_id: user.id,
+          action_type: 'create_schedule',
+          proposed_action: { schedules: proposedSchedules, concerns },
+          explanation: replyText,
+          status: 'pending',
+        })
+        .select()
+        .single();
+      proposal = data;
+    }
+
+    return new Response(JSON.stringify({ message: replyText, proposal, concerns }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   } catch (err) {

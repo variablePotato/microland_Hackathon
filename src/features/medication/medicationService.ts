@@ -1,23 +1,25 @@
-import { supabase } from '@/services/supabase';
+import { supabase, isSupabaseConfigured } from '@/services/supabase';
 import { offlineService } from '@/services/offline';
 import type { Medication } from '@/types';
 
 export const medicationService = {
   async getAll(userId: string): Promise<Medication[]> {
-    try {
-      const { data, error } = await supabase
-        .from('medications')
-        .select('*')
-        .eq('user_id', userId)
-        .eq('is_active', true)
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      if (data && data.length > 0) {
-        await offlineService.cacheMedications(data);
-        return data;
+    if (isSupabaseConfigured) {
+      try {
+        const { data, error } = await supabase
+          .from('medications')
+          .select('*')
+          .eq('user_id', userId)
+          .eq('is_active', true)
+          .order('created_at', { ascending: false });
+        if (error) throw error;
+        if (data && data.length > 0) {
+          await offlineService.cacheMedications(data);
+          return data;
+        }
+      } catch {
+        // Offline fallback
       }
-    } catch {
-      // Offline fallback
     }
     const cached = await offlineService.getCachedMedications();
     if (cached.length > 0) return cached;
