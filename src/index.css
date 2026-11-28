@@ -1,0 +1,61 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-[#f8faf9] text-slate-900 dark:bg-stone-950 dark:text-stone-100 text-[16px] leading-relaxed;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply min-h-[48px] bg-teal-700 hover:bg-teal-800 text-white font-bold py-3 px-5 rounded-xl
+           transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-teal-600 focus:ring-offset-2;
+  }
+
+  .btn-secondary {
+    @apply min-h-[48px] bg-white dark:bg-stone-900 text-slate-800 dark:text-stone-100 font-bold py-3 px-5
+           rounded-xl border-2 border-slate-300 dark:border-stone-700 transition-colors duration-150
+           hover:bg-slate-50 dark:hover:bg-stone-800 focus:outline-none focus:ring-2 focus:ring-teal-600;
+  }
+
+  .btn-success {
+    @apply min-h-[48px] bg-emerald-700 hover:bg-emerald-800 text-white font-bold py-3 px-5 rounded-xl
+           transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-emerald-600;
+  }
+
+  .btn-warning {
+    @apply min-h-[48px] bg-amber-100 hover:bg-amber-200 dark:bg-amber-900/40 dark:hover:bg-amber-900/60
+           text-amber-950 dark:text-amber-100 font-bold py-3 px-5 rounded-xl border-2 border-amber-300 dark:border-amber-700
+           transition-colors duration-150;
+  }
+
+  .btn-danger {
+    @apply min-h-[48px] bg-rose-700 hover:bg-rose-800 text-white font-bold py-3 px-5 rounded-xl
+           transition-colors duration-150;
+  }
+
+  .card {
+    @apply bg-white dark:bg-stone-900 rounded-2xl border border-slate-200 dark:border-stone-800 p-5;
+  }
+
+  .card-hover {
+    @apply card hover:border-teal-600 dark:hover:border-teal-500 transition-colors duration-150;
+  }
+
+  .input-field {
+    @apply w-full min-h-[48px] px-4 py-3 rounded-xl border-2 border-slate-300 dark:border-stone-700
+           bg-white dark:bg-stone-900 text-slate-900 dark:text-stone-100
+           focus:ring-2 focus:ring-teal-600/30 focus:border-teal-700 outline-none
+           transition-colors duration-150 text-base;
+  }
+
+  .page-title {
+    @apply text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-stone-50;
+  }
+
+  .section-title {
+    @apply text-lg sm:text-xl font-bold text-slate-900 dark:text-stone-100;
+  }
+}
