@@ -2,6 +2,7 @@ import { supabase, isSupabaseConfigured } from '@/services/supabase';
 import { offlineService } from '@/services/offline';
 import { notificationService } from '@/services/notifications';
 import { medicationService } from '@/features/medication/medicationService';
+<<<<<<< HEAD
 import { caregiverService } from '@/features/caregiver/caregiverService';
 import { appNotificationService } from '@/features/notifications/appNotificationService';
 import { deterministicUuid, getLocalDateString, formatTime12h } from '@/utils/id';
@@ -41,10 +42,18 @@ export const scheduleService = {
     const medIds = new Set(meds.map((m) => m.id));
 
     if (isSupabaseConfigured && meds.length > 0) {
+=======
+import type { MedicationSchedule, DoseLog } from '@/types';
+
+export const scheduleService = {
+  async getAllSchedules(userId: string): Promise<MedicationSchedule[]> {
+    if (isSupabaseConfigured) {
+>>>>>>> origin/production
       try {
         const { data, error } = await supabase
           .from('medication_schedules')
           .select('*, medication:medications(*)')
+<<<<<<< HEAD
           .in('medication_id', Array.from(medIds))
           .eq('is_active', true)
           .order('scheduled_time', { ascending: true });
@@ -82,10 +91,55 @@ export const scheduleService = {
       const allowed = await caregiverService.isAuthorizedForPatient(actorId, med.user_id, true);
       if (!allowed) throw new Error('Unauthorized: cannot create schedule for this patient.');
     }
+=======
+          .eq('is_active', true)
+          .order('scheduled_time', { ascending: true });
+        if (!error && data && data.length > 0) {
+          await offlineService.cacheSchedules(data);
+          return data.filter(s => s.medication?.user_id === userId);
+        }
+      } catch {}
+    }
+
+    const meds = await medicationService.getAll(userId);
+    const cached = await offlineService.getCachedSchedules();
+    if (cached.length > 0) {
+      return cached.map(s => ({
+        ...s,
+        medication: s.medication || meds.find(m => m.id === s.medication_id),
+      }));
+    }
+
+    // Seed sample schedules linked to seeded medications
+    const todayStr = new Date().toISOString().split('T')[0];
+    const defaultTimes = ['08:30', '09:00', '21:30'];
+    const defaultMeals: MedicationSchedule['meal_relation'][] = ['with_meal', 'after_meal', 'any'];
+
+    const defaultSchedules: MedicationSchedule[] = meds.slice(0, 3).map((med, idx) => ({
+      id: `sched-${idx + 1}`,
+      medication_id: med.id,
+      scheduled_time: defaultTimes[idx % defaultTimes.length],
+      frequency: 'daily',
+      start_date: todayStr,
+      meal_relation: defaultMeals[idx % defaultMeals.length],
+      is_active: true,
+      created_at: new Date().toISOString(),
+      medication: med,
+    }));
+
+    await offlineService.cacheSchedules(defaultSchedules);
+    return defaultSchedules;
+  },
+
+  async createSchedule(schedule: Partial<MedicationSchedule>): Promise<MedicationSchedule> {
+    const meds = await offlineService.getCachedMedications();
+    const med = meds.find(m => m.id === schedule.medication_id);
+>>>>>>> origin/production
 
     const newSched: MedicationSchedule = {
       id: crypto.randomUUID(),
       medication_id: schedule.medication_id!,
+<<<<<<< HEAD
       scheduled_time: (schedule.scheduled_time || '09:00').slice(0, 5),
       frequency: schedule.frequency || 'daily',
       days_of_week: schedule.days_of_week,
@@ -93,6 +147,12 @@ export const scheduleService = {
       end_date: schedule.end_date,
       meal_relation: schedule.meal_relation || 'any',
       reminder_enabled: schedule.reminder_enabled ?? true,
+=======
+      scheduled_time: schedule.scheduled_time || '09:00',
+      frequency: schedule.frequency || 'daily',
+      start_date: schedule.start_date || new Date().toISOString().split('T')[0],
+      meal_relation: schedule.meal_relation || 'any',
+>>>>>>> origin/production
       is_active: true,
       created_at: new Date().toISOString(),
       medication: med,
@@ -106,6 +166,7 @@ export const scheduleService = {
     }
 
     if (isSupabaseConfigured) {
+<<<<<<< HEAD
       const dbRow = {
         id: newSched.id,
         medication_id: newSched.medication_id,
@@ -120,17 +181,26 @@ export const scheduleService = {
       };
       try {
         await supabase.from('medication_schedules').insert(dbRow);
+=======
+      try {
+        await supabase.from('medication_schedules').insert(newSched);
+>>>>>>> origin/production
       } catch {
         await offlineService.addToSyncQueue({
           table_name: 'medication_schedules',
           operation: 'insert',
           record_id: newSched.id,
+<<<<<<< HEAD
           data: dbRow,
+=======
+          data: newSched as any,
+>>>>>>> origin/production
           created_at: new Date().toISOString(),
         });
       }
     }
 
+<<<<<<< HEAD
     window.dispatchEvent(new CustomEvent('medicare:data-updated'));
     return newSched;
   },
@@ -355,10 +425,71 @@ export const scheduleService = {
             quantity_remaining: updatedMed.quantity_remaining,
           },
           dedupeKeyPrefix: `lowstock:${med.id}:${getLocalDateString()}`,
+=======
+    return newSched;
+  },
+
+  async getTodayDoses(userId: string): Promise<DoseLog[]> {
+    const schedules = await this.getAllSchedules(userId);
+    const cachedLogs = await offlineService.getCachedDoseLogs();
+    const today = new Date().toISOString().split('T')[0];
+
+    const todayLogs: DoseLog[] = schedules.map(s => {
+      const existing = cachedLogs.find(l => l.schedule_id === s.id && l.scheduled_for.startsWith(today));
+      if (existing) {
+        return { ...existing, schedule: s };
+      }
+      return {
+        id: `dose-${s.id}-${today}`,
+        schedule_id: s.id,
+        scheduled_for: `${today}T${s.scheduled_time}:00`,
+        status: 'pending',
+        created_at: new Date().toISOString(),
+        schedule: s,
+      };
+    });
+
+    await offlineService.cacheDoseLogs(todayLogs);
+    return todayLogs;
+  },
+
+  async markDose(doseId: string, status: 'taken' | 'skipped'): Promise<DoseLog | undefined> {
+    const cached = await offlineService.getCachedDoseLogs();
+    const markedAt = new Date().toISOString();
+    const targetDose = cached.find(d => d.id === doseId);
+
+    const updated = cached.map(d =>
+      d.id === doseId ? { ...d, status, marked_at: markedAt } : d
+    );
+    await offlineService.cacheDoseLogs(updated);
+
+    // Decrement medication stock when marked taken
+    if (status === 'taken' && targetDose?.schedule?.medication_id) {
+      const meds = await offlineService.getCachedMedications();
+      const med = meds.find(m => m.id === targetDose.schedule!.medication_id);
+      if (med && med.quantity_remaining > 0) {
+        await medicationService.update(med.id, {
+          quantity_remaining: med.quantity_remaining - 1,
         });
       }
     }
 
+    if (isSupabaseConfigured) {
+      try {
+        await supabase.from('dose_logs').upsert({ id: doseId, status, marked_at: markedAt });
+      } catch {
+        await offlineService.addToSyncQueue({
+          table_name: 'dose_logs',
+          operation: 'update',
+          record_id: doseId,
+          data: { status, marked_at: markedAt },
+          created_at: markedAt,
+>>>>>>> origin/production
+        });
+      }
+    }
+
+<<<<<<< HEAD
     // Skipped Medicine Alerts: immediately notify all authorized caregivers
     if (status === 'skipped' && med) {
       const schedTime = targetDose.schedule?.scheduled_time || '';
@@ -473,5 +604,8 @@ export const scheduleService = {
         schedule: l.schedule || scheduleMap.get(l.schedule_id),
       }))
       .sort((a, b) => b.scheduled_for.localeCompare(a.scheduled_for));
+=======
+    return updated.find(d => d.id === doseId);
+>>>>>>> origin/production
   },
 };

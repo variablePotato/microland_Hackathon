@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { medicationService } from '@/features/medication/medicationService';
@@ -124,12 +125,62 @@ export default function Medicines() {
     (m) =>
       m.medicine_name.toLowerCase().includes(search.toLowerCase()) ||
       m.generic_name?.toLowerCase().includes(search.toLowerCase())
+=======
+import React, { useState, useEffect } from 'react';
+import { useAuth } from '@/contexts/AuthContext';
+import { medicationService } from '@/features/medication/medicationService';
+import MedicineCard from '@/components/MedicineCard';
+import MedicineForm from '@/components/MedicineForm';
+import type { Medication } from '@/types';
+import { Plus, Search } from 'lucide-react';
+
+export default function Medicines() {
+  const { user } = useAuth();
+  const [medications, setMedications] = useState<Medication[]>([]);
+  const [search, setSearch] = useState('');
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingMed, setEditingMed] = useState<Medication | null>(null);
+
+  const loadMeds = async () => {
+    if (!user) return;
+    const data = await medicationService.getAll(user.id);
+    setMedications(data);
+  };
+
+  useEffect(() => {
+    loadMeds();
+  }, [user]);
+
+  const handleCreateOrUpdate = async (data: Partial<Medication>) => {
+    if (!user) return;
+    if (editingMed) {
+      await medicationService.update(editingMed.id, data);
+    } else {
+      await medicationService.create(user.id, data);
+    }
+    setFormOpen(false);
+    setEditingMed(null);
+    loadMeds();
+  };
+
+  const handleDelete = async (id: string) => {
+    if (confirm('Are you sure you want to remove this medication?')) {
+      await medicationService.remove(id);
+      loadMeds();
+    }
+  };
+
+  const filtered = medications.filter(m =>
+    m.medicine_name.toLowerCase().includes(search.toLowerCase()) ||
+    m.generic_name?.toLowerCase().includes(search.toLowerCase())
+>>>>>>> origin/production
   );
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
+<<<<<<< HEAD
           <h1 className="page-title">Caregiver Medicine Management</h1>
           <p className="text-base text-slate-600 dark:text-stone-400 mt-1">
             Manage prescriptions, dosages, stock levels, and review patient medicine addition requests.
@@ -238,6 +289,47 @@ export default function Medicines() {
               onDelete={handleDelete}
             />
           ))}
+=======
+          <h1 className="page-title">Medicine Cabinet</h1>
+          <p className="text-sm text-gray-500 mt-1">Manage prescribed medications, dosage details, and inventory.</p>
+        </div>
+        <button
+          onClick={() => { setEditingMed(null); setFormOpen(true); }}
+          className="btn-primary flex items-center gap-2 self-start"
+        >
+          <Plus size={18} />
+          Add Medicine
+        </button>
+      </div>
+
+      {/* Search Input */}
+      <div className="relative">
+        <Search className="absolute left-3.5 top-3.5 text-gray-400" size={18} />
+        <input
+          type="text"
+          className="input-field pl-11"
+          placeholder="Search by medicine name or generic composition..."
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+        />
+      </div>
+
+      {/* Grid of Medicines */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {filtered.map(med => (
+          <MedicineCard
+            key={med.id}
+            medication={med}
+            onEdit={m => { setEditingMed(m); setFormOpen(true); }}
+            onDelete={handleDelete}
+          />
+        ))}
+      </div>
+
+      {filtered.length === 0 && (
+        <div className="card text-center py-12 text-gray-500">
+          No medicines found matching "{search}".
+>>>>>>> origin/production
         </div>
       )}
 
@@ -245,6 +337,7 @@ export default function Medicines() {
         <MedicineForm
           medication={editingMed}
           onSubmit={handleCreateOrUpdate}
+<<<<<<< HEAD
           onClose={() => {
             setFormOpen(false);
             setEditingMed(null);
@@ -331,6 +424,11 @@ export default function Medicines() {
           </div>
         </div>
       )}
+=======
+          onClose={() => { setFormOpen(false); setEditingMed(null); }}
+        />
+      )}
+>>>>>>> origin/production
     </div>
   );
 }

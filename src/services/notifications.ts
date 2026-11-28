@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core';
+<<<<<<< HEAD
 import { offlineService } from '@/services/offline';
 import { supabase, isSupabaseConfigured } from '@/services/supabase';
 import { appNotificationService } from '@/features/notifications/appNotificationService';
@@ -47,6 +48,9 @@ export interface ReminderEvaluationResult {
   reminderRound: number;
   unconfirmedEscalated: DoseLog[];
 }
+=======
+import type { MedicationSchedule, Medication } from '@/types';
+>>>>>>> origin/production
 
 export const notificationService = {
   async requestPermission(): Promise<boolean> {
@@ -55,6 +59,7 @@ export const notificationService = {
         const { LocalNotifications } = await import('@capacitor/local-notifications');
         const result = await LocalNotifications.requestPermissions();
         return result.display === 'granted';
+<<<<<<< HEAD
       } catch {
         return false;
       }
@@ -112,6 +117,36 @@ export const notificationService = {
       if (s.is_active && s.medication) {
         await this.scheduleMedicineReminder(s, s.medication, reminderLimit);
       }
+=======
+      } catch { return false; }
+    }
+    if ('Notification' in window) {
+      return (await Notification.requestPermission()) === 'granted';
+    }
+    return true;
+  },
+
+  async scheduleMedicineReminder(schedule: MedicationSchedule, medication: Medication): Promise<void> {
+    const notifId = Math.abs(hashCode(schedule.id));
+    const [hours, minutes] = schedule.scheduled_time.split(':').map(Number);
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const { LocalNotifications } = await import('@capacitor/local-notifications');
+        await LocalNotifications.schedule({
+          notifications: [{
+            id: notifId,
+            title: '💊 Time for your medicine',
+            body: `Take ${medication.medicine_name} — ${medication.prescribed_dosage}`,
+            schedule: { on: { hour: hours, minute: minutes }, repeats: schedule.frequency === 'daily', allowWhileIdle: true },
+            channelId: 'medicine-reminders',
+            smallIcon: 'ic_stat_pill',
+            extra: { scheduleId: schedule.id, medicationId: medication.id },
+          }],
+        });
+      } catch (err) { console.error('Failed to schedule native notification:', err); }
+    } else {
+      console.log(`[Web Notification] Scheduled ${medication.medicine_name} at ${schedule.scheduled_time}`);
+>>>>>>> origin/production
     }
   },
 
@@ -119,6 +154,7 @@ export const notificationService = {
     if (Capacitor.isNativePlatform()) {
       try {
         const { LocalNotifications } = await import('@capacitor/local-notifications');
+<<<<<<< HEAD
         const ids = [0, 1, 2, 3, 4].map((r) => ({ id: Math.abs(hashCode(`${scheduleId}:r${r}`)) }));
         await LocalNotifications.cancel({ notifications: ids });
       } catch (err) {
@@ -318,3 +354,19 @@ export const notificationService = {
     return { dueDose, reminderRound: dueRound, unconfirmedEscalated };
   },
 };
+=======
+        await LocalNotifications.cancel({ notifications: [{ id: Math.abs(hashCode(scheduleId)) }] });
+      } catch (err) { console.error('Failed to cancel notification:', err); }
+    }
+  },
+};
+
+function hashCode(str: string): number {
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) {
+    hash = ((hash << 5) - hash) + str.charCodeAt(i);
+    hash |= 0;
+  }
+  return hash;
+}
+>>>>>>> origin/production
