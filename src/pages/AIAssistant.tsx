@@ -1,13 +1,21 @@
 import React, { useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { getAIResponse, approveProposal, rejectProposal, getGeminiApiKey, setGeminiApiKey } from '@/features/ai-assistant/aiService';
+import { getAIResponse, approveProposal, rejectProposal } from '@/features/ai-assistant/aiService';
+import { isSupabaseConfigured } from '@/services/supabase';
+import { useConnectivity } from '@/hooks/useConnectivity';
 import AIProposalCard from '@/components/AIProposalCard';
 import type { ChatMessage } from '@/types';
-import { Send, Bot, User, Sparkles, KeyRound, CheckCircle2 } from 'lucide-react';
+import { Send, Bot, User, Sparkles, ShieldCheck, WifiOff } from 'lucide-react';
+
+interface ExtendedChatMessage extends ChatMessage {
+  source?: 'live_ai' | 'offline_fallback';
+  fallbackReason?: string;
+}
 
 export default function AIAssistant() {
-  const { user } = useAuth();
-  const [messages, setMessages] = useState<ChatMessage[]>([
+  const { user, isDemoMode } = useAuth();
+  const { isOnline } = useConnectivity();
+  const [messages, setMessages] = useState<ExtendedChatMessage[]>([
     {
       id: 'welcome',
       role: 'assistant',
@@ -18,50 +26,42 @@ export default function AIAssistant() {
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  const [apiKeyInput, setApiKeyInput] = useState('');
-  const [hasKey, setHasKey] = useState(() => Boolean(getGeminiApiKey()));
-  const [showKeyForm, setShowKeyForm] = useState(() => !getGeminiApiKey());
+  const [processingProposalId, setProcessingProposalId] = useState<string | null>(null);
 
-  const handleSaveKey = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!apiKeyInput.trim()) return;
-    setGeminiApiKey(apiKeyInput.trim());
-    setHasKey(true);
-    setShowKeyForm(false);
-    setApiKeyInput('');
-  };
+  const cloudAiReady = isSupabaseConfigured && isOnline && !isDemoMode;
 
   const handleSend = async (textToSend?: string) => {
     const text = textToSend || input;
-    if (!text.trim() || !user) return;
+    if (!text.trim() || !user || loading) return;
 
-    const userMsg: ChatMessage = {
+    const userMsg: ExtendedChatMessage = {
       id: crypto.randomUUID(),
       role: 'user',
       content: text,
       timestamp: new Date().toISOString(),
     };
 
-    const updatedHistory = [...messages, userMsg];
-    setMessages(updatedHistory);
+    setMessages((prev) => [...prev, userMsg]);
     setInput('');
     setLoading(true);
 
     try {
       const res = await getAIResponse(user.id, text, messages);
-      const botMsg: ChatMessage = {
+      const botMsg: ExtendedChatMessage = {
         id: crypto.randomUUID(),
         role: 'assistant',
         content: res.message,
         proposal: res.proposal,
+        source: res.source,
+        fallbackReason: res.fallbackReason,
         timestamp: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, botMsg]);
     } catch (err: any) {
-      const errMsg: ChatMessage = {
+      const errMsg: ExtendedChatMessage = {
         id: crypto.randomUUID(),
         role: 'assistant',
-        content: `Sorry, I couldn't reach Gemini right now: ${err?.message || 'Unknown error'}. Please verify your Gemini API key.`,
+        content: `Unable to process request: ${err?.message || 'Unknown error'}`,
         timestamp: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, errMsg]);
@@ -71,29 +71,50 @@ export default function AIAssistant() {
   };
 
   const handleApproveProposal = async (proposalId: string) => {
-    if (!user) return;
+    if (!user || processingProposalId === proposalId) return;
     const msg = messages.find((m) => m.proposal?.id === proposalId);
-    if (msg && msg.proposal) {
+    if (!msg?.proposal || msg.proposal.status !== 'pending') return;
+
+    setProcessingProposalId(proposalId);
+    try {
       await approveProposal(user.id, msg.proposal);
       setMessages((prev) =>
         prev.map((m) =>
-          m.proposal?.id === proposalId
+          m.proposal?.id === proposalId && m.proposal
             ? { ...m, proposal: { ...m.proposal, status: 'approved' } }
             : m
         )
       );
+    } catch (err: any) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: crypto.randomUUID(),
+          role: 'assistant',
+          content: `Could not save approved reminders: ${err?.message || 'Validation error'}`,
+          timestamp: new Date().toISOString(),
+        },
+      ]);
+    } finally {
+      setProcessingProposalId(null);
     }
   };
 
   const handleRejectProposal = async (proposalId: string) => {
-    await rejectProposal(proposalId);
-    setMessages((prev) =>
-      prev.map((m) =>
-        m.proposal?.id === proposalId
-          ? { ...m, proposal: { ...m.proposal, status: 'rejected' } }
-          : m
-      )
-    );
+    if (!user || processingProposalId === proposalId) return;
+    setProcessingProposalId(proposalId);
+    try {
+      await rejectProposal(proposalId, user.id);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.proposal?.id === proposalId && m.proposal
+            ? { ...m, proposal: { ...m.proposal, status: 'rejected' } }
+            : m
+        )
+      );
+    } finally {
+      setProcessingProposalId(null);
+    }
   };
 
   return (
@@ -104,33 +125,23 @@ export default function AIAssistant() {
             <Bot className="text-purple-600" /> MediCare Agentic AI
           </h1>
           <p className="text-sm text-gray-500">
-            Powered by Gemini — reads your medicines, checks interactions, and asks for your approval before setting reminders.
+            Reads your medicines, checks interactions, and asks for your approval before setting reminders.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowKeyForm((v) => !v)}
-          className="self-start text-xs font-medium px-3 py-1.5 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center gap-1.5 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
-        >
-          {hasKey ? <CheckCircle2 size={14} className="text-green-500" /> : <KeyRound size={14} className="text-amber-500" />}
-          {hasKey ? 'Gemini Key Active' : 'Add Gemini API Key'}
-        </button>
+        <div className="self-start text-xs font-medium px-3 py-1.5 rounded-xl border border-gray-200 dark:border-gray-700 flex items-center gap-1.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-800">
+          {cloudAiReady ? (
+            <>
+              <ShieldCheck size={14} className="text-green-500" />
+              Secure Edge AI Active
+            </>
+          ) : (
+            <>
+              <WifiOff size={14} className="text-amber-500" />
+              Offline Fallback Mode
+            </>
+          )}
+        </div>
       </div>
-
-      {showKeyForm && (
-        <form onSubmit={handleSaveKey} className="mb-3 p-3 rounded-2xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 flex flex-col sm:flex-row gap-2">
-          <input
-            type="password"
-            className="input-field flex-1 py-2 text-sm"
-            placeholder="Paste your Gemini API key (AIza...)"
-            value={apiKeyInput}
-            onChange={(e) => setApiKeyInput(e.target.value)}
-          />
-          <button type="submit" className="btn-primary py-2 px-4 text-sm">
-            Save Key
-          </button>
-        </form>
-      )}
 
       {/* Suggested Quick Prompts */}
       <div className="mb-3 flex flex-wrap gap-2">
@@ -166,6 +177,20 @@ export default function AIAssistant() {
                   : 'bg-gray-50 dark:bg-gray-700/50 text-gray-800 dark:text-gray-200'
               }`}
             >
+              {msg.role === 'assistant' && msg.source && (
+                <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium">
+                  {msg.source === 'live_ai' ? (
+                    <span className="px-2 py-0.5 rounded-full bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300">
+                      Live Cloud AI
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300">
+                      {msg.fallbackReason || 'Offline Local Fallback'}
+                    </span>
+                  )}
+                </div>
+              )}
+
               <div className="whitespace-pre-line">{msg.content}</div>
 
               {msg.proposal && (

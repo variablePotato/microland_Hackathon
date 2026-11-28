@@ -9,6 +9,7 @@ export default function Register() {
   const [role, setRole] = useState<'patient' | 'caregiver'>('patient');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [infoMsg, setInfoMsg] = useState('');
   const { signUp } = useAuth();
   const navigate = useNavigate();
 
@@ -16,11 +17,16 @@ export default function Register() {
     e.preventDefault();
     setLoading(true);
     setError('');
+    setInfoMsg('');
     try {
-      await signUp(email, password, fullName, role);
-      navigate('/');
+      const result = await signUp(email, password, fullName, role);
+      if (result.requiresEmailConfirmation) {
+        setInfoMsg('Account created! Please check your email to confirm your address, then sign in.');
+      } else {
+        navigate('/');
+      }
     } catch (err: any) {
-      setError(err.message || 'Registration failed');
+      setError(err?.message || 'Registration failed');
     } finally {
       setLoading(false);
     }
@@ -38,8 +44,14 @@ export default function Register() {
         </div>
 
         {error && (
-          <div className="p-3 mb-4 text-sm text-red-600 bg-red-50 rounded-xl border border-red-200">
+          <div className="p-3 mb-4 text-sm text-red-600 bg-red-50 dark:bg-red-900/20 rounded-xl border border-red-200 dark:border-red-800">
             {error}
+          </div>
+        )}
+
+        {infoMsg && (
+          <div className="p-3 mb-4 text-sm text-green-700 bg-green-50 dark:bg-green-900/20 rounded-xl border border-green-200 dark:border-green-800">
+            {infoMsg}
           </div>
         )}
 
@@ -53,7 +65,7 @@ export default function Register() {
               required
               className="input-field"
               value={fullName}
-              onChange={e => setFullName(e.target.value)}
+              onChange={(e) => setFullName(e.target.value)}
               placeholder="e.g., Ramesh Sharma"
             />
           </div>
@@ -97,7 +109,7 @@ export default function Register() {
               required
               className="input-field"
               value={email}
-              onChange={e => setEmail(e.target.value)}
+              onChange={(e) => setEmail(e.target.value)}
             />
           </div>
 
@@ -108,9 +120,10 @@ export default function Register() {
             <input
               type="password"
               required
+              minLength={6}
               className="input-field"
               value={password}
-              onChange={e => setPassword(e.target.value)}
+              onChange={(e) => setPassword(e.target.value)}
             />
           </div>
 

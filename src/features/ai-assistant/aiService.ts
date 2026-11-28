@@ -1,6 +1,11 @@
+import { supabase, isSupabaseConfigured } from '@/services/supabase';
 import { offlineService } from '@/services/offline';
 import { scheduleService } from '@/features/scheduling/scheduleService';
 import type { Medication, MedicationSchedule, SafetyConcern, AIActionProposal, ChatMessage } from '@/types';
+
+const VALID_MEAL_RELATIONS = ['before_meal', 'after_meal', 'with_meal', 'empty_stomach', 'any'] as const;
+const TIME_24H_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
+const MAX_PROMPT_LENGTH = 2000;
 
 const KNOWN_INTERACTIONS: Array<{
   drugs: string[];
@@ -40,22 +45,63 @@ const KNOWN_INTERACTIONS: Array<{
   },
 ];
 
-export function getGeminiApiKey(): string {
-  return (
-    import.meta.env.VITE_GEMINI_API_KEY ||
-    import.meta.env.VITE_AI_API_KEY ||
-    localStorage.getItem('medicare_gemini_api_key') ||
-    ''
-  ).trim();
+export type AIResponseSource = 'live_ai' | 'offline_fallback';
+
+export interface AIResponseResult {
+  message: string;
+  proposal?: AIActionProposal;
+  source: AIResponseSource;
+  fallbackReason?: string;
 }
 
-export function setGeminiApiKey(key: string): void {
-  localStorage.setItem('medicare_gemini_api_key', key.trim());
+interface ProposedScheduleItem {
+  medication_id: string;
+  medication_name?: string;
+  prescribed_dosage?: string;
+  time: string;
+  meal_relation?: (typeof VALID_MEAL_RELATIONS)[number];
+  reason?: string;
+}
+
+function validateProposedSchedules(
+  rawSchedules: unknown,
+  ownedMedications: Medication[]
+): ProposedScheduleItem[] {
+  if (!Array.isArray(rawSchedules)) return [];
+
+  const valid: ProposedScheduleItem[] = [];
+  for (const item of rawSchedules) {
+    if (!item || typeof item !== 'object') continue;
+    const candidate = item as Record<string, unknown>;
+    const medId = typeof candidate.medication_id === 'string' ? candidate.medication_id.trim() : '';
+    const time = typeof candidate.time === 'string' ? candidate.time.trim() : '';
+    const mealRelation =
+      typeof candidate.meal_relation === 'string' &&
+      (VALID_MEAL_RELATIONS as readonly string[]).includes(candidate.meal_relation)
+        ? (candidate.meal_relation as ProposedScheduleItem['meal_relation'])
+        : 'any';
+
+    const ownedMed = ownedMedications.find((m) => m.id === medId);
+    if (!ownedMed || !TIME_24H_REGEX.test(time)) {
+      continue;
+    }
+
+    valid.push({
+      medication_id: ownedMed.id,
+      medication_name: ownedMed.medicine_name,
+      prescribed_dosage: ownedMed.prescribed_dosage,
+      time,
+      meal_relation: mealRelation,
+      reason: typeof candidate.reason === 'string' ? candidate.reason.slice(0, 200) : undefined,
+    });
+  }
+  return valid;
 }
 
 export const aiTools = {
-  async get_medications(): Promise<Medication[]> {
-    return await offlineService.getCachedMedications();
+  async get_medications(userId: string): Promise<Medication[]> {
+    const cached = await offlineService.getCachedMedications();
+    return cached.filter((m) => m.user_id === userId);
   },
 
   async get_schedule(userId: string): Promise<MedicationSchedule[]> {
@@ -85,66 +131,37 @@ export const aiTools = {
   },
 
   async save_approved_reminders(
-    _userId: string,
+    userId: string,
     proposal: AIActionProposal
   ): Promise<void> {
-    const schedules = (proposal.proposed_action as any).schedules;
-    if (schedules && Array.isArray(schedules)) {
-      for (const item of schedules) {
-        await scheduleService.createSchedule({
-          medication_id: item.medication_id,
-          scheduled_time: item.time,
-          meal_relation: item.meal_relation || 'any',
-          frequency: 'daily',
-        });
-      }
+    if (!userId || proposal.user_id !== userId) {
+      throw new Error('Unauthorized: proposal does not belong to the active user');
+    }
+    if (proposal.status !== 'pending') {
+      throw new Error('Proposal has already been processed');
+    }
+    if (proposal.action_type !== 'create_schedule') {
+      throw new Error(`Unsupported proposal action: ${proposal.action_type}`);
+    }
+
+    const ownedMeds = await aiTools.get_medications(userId);
+    const rawSchedules = (proposal.proposed_action as { schedules?: unknown })?.schedules;
+    const validatedSchedules = validateProposedSchedules(rawSchedules, ownedMeds);
+
+    if (validatedSchedules.length === 0) {
+      throw new Error('No valid medication schedules found in this proposal');
+    }
+
+    for (const item of validatedSchedules) {
+      await scheduleService.createSchedule({
+        medication_id: item.medication_id,
+        scheduled_time: item.time,
+        meal_relation: item.meal_relation || 'any',
+        frequency: 'daily',
+      });
     }
   },
 };
-
-interface GeminiStructuredOutput {
-  reply: string;
-  should_propose_schedule: boolean;
-  proposed_schedules?: Array<{
-    medication_id: string;
-    medication_name: string;
-    prescribed_dosage: string;
-    time: string;
-    meal_relation: 'before_meal' | 'after_meal' | 'with_meal' | 'empty_stomach' | 'any';
-    reason?: string;
-  }>;
-}
-
-const SYSTEM_PROMPT = `You are MediCare, a warm, patient, and caring medication companion for elderly users and their caregivers.
-
-TONE & STYLE:
-- Speak naturally, warmly, and clearly like a helpful human care coordinator — never robotic or overly technical.
-- Use short, easy-to-read paragraphs or simple bullet points suited for seniors.
-- Be reassuring and respectful. Explain *why* behind every timing or precaution.
-
-STRICT SAFETY GUARDRAILS (BOUNDED AGENTIC AI):
-1. NEVER diagnose conditions, prescribe new medicines, or tell the user to change/double a missed dose.
-2. Always frame drug interaction notes or precautions as gentle reminders to **"ask your doctor or pharmacist"**.
-3. Only reference medicines that are actually in the user's saved medication context (or explicitly mentioned by the user). If a medicine isn't in their list, say so clearly and offer to help once they add it.
-4. You CANNOT save schedules directly — you can only propose a schedule for the user to review and approve.
-
-OUTPUT FORMAT:
-Always respond with valid JSON matching this exact schema (no markdown fences):
-{
-  "reply": "Your warm, human-friendly response to the user's message. Include clear reasoning ('why') and gentle doctor/pharmacist reminders where relevant.",
-  "should_propose_schedule": true or false,
-  "proposed_schedules": [
-    {
-      "medication_id": "exact id from user's saved medications",
-      "medication_name": "Medicine name",
-      "prescribed_dosage": "Dosage",
-      "time": "HH:MM in 24-hour format e.g. 08:30",
-      "meal_relation": "before_meal | after_meal | with_meal | empty_stomach | any",
-      "reason": "Short friendly explanation for this timing"
-    }
-  ]
-}
-Set "should_propose_schedule": true ONLY when the user asks to create, organize, optimize, or set up a schedule/reminders. For general questions, set "should_propose_schedule": false and "proposed_schedules": [].`;
 
 function buildLocalFallbackResponse(
   userId: string,
@@ -152,7 +169,7 @@ function buildLocalFallbackResponse(
   medications: Medication[],
   concerns: SafetyConcern[],
   reasonNote: string
-): { message: string; proposal?: AIActionProposal } {
+): AIResponseResult {
   const lower = userPrompt.toLowerCase();
   const wantsSchedule =
     lower.includes('schedule') ||
@@ -163,7 +180,9 @@ function buildLocalFallbackResponse(
 
   if (medications.length === 0) {
     return {
-      message: `I checked your medicine cabinet, and it looks like you haven't added any medicines yet. Once you add them on the Medicines page, I'll gladly organize a gentle daily schedule for you.\n\n*(${reasonNote})*`,
+      source: 'offline_fallback',
+      fallbackReason: reasonNote,
+      message: `I checked your medicine cabinet, and it looks like you haven't added any medicines yet. Once you add them on the Medicines page, I'll gladly organize a gentle daily schedule for you.`,
     };
   }
 
@@ -172,9 +191,10 @@ function buildLocalFallbackResponse(
     const proposed = medications.map((m, idx) => {
       const isNight = m.instructions?.toLowerCase().includes('night') || m.instructions?.toLowerCase().includes('bed');
       const time = isNight ? '21:00' : defaultTimes[idx % defaultTimes.length];
-      const meal_relation = m.instructions?.toLowerCase().includes('breakfast') || m.instructions?.toLowerCase().includes('meal')
-        ? ('with_meal' as const)
-        : ('after_meal' as const);
+      const meal_relation =
+        m.instructions?.toLowerCase().includes('breakfast') || m.instructions?.toLowerCase().includes('meal')
+          ? ('with_meal' as const)
+          : ('after_meal' as const);
 
       return {
         medication_id: m.id,
@@ -196,7 +216,7 @@ function buildLocalFallbackResponse(
           concerns.map((c) => `• **${c.medications.join(' + ')}**: ${c.description} *${c.recommendation}*`).join('\n')
         : `\n\nNo known interactions were flagged in our safety table, though it's always wise to double-check with your pharmacist.`;
 
-    const message = `Here is a calm, easy-to-follow daily routine based on your saved medicines:\n\n${scheduleLines}${concernLines}\n\nWould you like me to set these reminders for you? Click **Approve & Set Reminders** below when you're ready.\n\n*(${reasonNote})*`;
+    const message = `Here is a calm, easy-to-follow daily routine based on your saved medicines:\n\n${scheduleLines}${concernLines}\n\nWould you like me to set these reminders for you? Click **Approve & Set Reminders** below when you're ready.`;
 
     const proposal: AIActionProposal = {
       id: crypto.randomUUID(),
@@ -208,7 +228,7 @@ function buildLocalFallbackResponse(
       created_at: new Date().toISOString(),
     };
 
-    return { message, proposal };
+    return { message, proposal, source: 'offline_fallback', fallbackReason: reasonNote };
   }
 
   const medSummary = medications
@@ -222,7 +242,9 @@ function buildLocalFallbackResponse(
       : '';
 
   return {
-    message: `I'm looking at your saved medicines right now:\n\n${medSummary}${concernText}\n\nIf you'd like, just say **"Make a simple schedule + precautions"** and I'll prepare daily reminders for your approval.\n\n*(${reasonNote})*`,
+    source: 'offline_fallback',
+    fallbackReason: reasonNote,
+    message: `I'm looking at your saved medicines right now:\n\n${medSummary}${concernText}\n\nIf you'd like, just say **"Make a simple schedule + precautions"** and I'll prepare daily reminders for your approval.`,
   };
 }
 
@@ -230,185 +252,117 @@ export async function getAIResponse(
   userId: string,
   userPrompt: string,
   history: ChatMessage[] = []
-): Promise<{ message: string; proposal?: AIActionProposal }> {
-  const medications = await aiTools.get_medications();
-  const existingSchedules = await aiTools.get_schedule(userId);
-  const concerns = await aiTools.check_safety_concerns(medications);
-
-  const apiKey = getGeminiApiKey();
-
-  if (!apiKey) {
-    return buildLocalFallbackResponse(
-      userId,
-      userPrompt,
-      medications,
-      concerns,
-      'Offline assistant mode — add a Gemini API key above for live conversational AI'
-    );
+): Promise<AIResponseResult> {
+  const trimmedPrompt = userPrompt.trim();
+  if (!userId || !trimmedPrompt) {
+    throw new Error('User session and prompt are required');
+  }
+  if (trimmedPrompt.length > MAX_PROMPT_LENGTH) {
+    throw new Error(`Prompt must be ${MAX_PROMPT_LENGTH} characters or fewer`);
   }
 
-  const contextBlock = {
-    saved_medications: medications.map((m) => ({
-      id: m.id,
-      name: m.medicine_name,
-      generic_name: m.generic_name,
-      dosage: m.prescribed_dosage,
-      form: m.form,
-      instructions: m.instructions,
-      quantity_remaining: m.quantity_remaining,
-    })),
-    existing_schedules: existingSchedules.map((s) => ({
-      medication_name: s.medication?.medicine_name,
-      time: s.scheduled_time,
-      meal_relation: s.meal_relation,
-      frequency: s.frequency,
-    })),
-    verified_interaction_checks: concerns.map((c) => ({
-      medications: c.medications,
-      severity: c.severity,
-      description: c.description,
-      recommendation: c.recommendation,
-    })),
-  };
+  const medications = await aiTools.get_medications(userId);
+  await aiTools.get_schedule(userId);
+  const concerns = await aiTools.check_safety_concerns(medications);
+
+  const isExplicitDemo = sessionStorage.getItem('medicare_demo_mode') === 'true';
+
+  if (!isSupabaseConfigured || isExplicitDemo || !navigator.onLine) {
+    const reason = !isSupabaseConfigured
+      ? 'Offline assistant mode (Supabase backend not configured)'
+      : isExplicitDemo
+        ? 'Offline assistant mode (Explicit Demo Mode)'
+        : 'Offline assistant mode (No internet connection)';
+    return buildLocalFallbackResponse(userId, trimmedPrompt, medications, concerns, reason);
+  }
+
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  if (!session || session.user.id !== userId) {
+    throw new Error('Unauthorized: active Supabase session does not match requesting user');
+  }
 
   const recentHistory = history
     .filter((m) => m.id !== 'welcome')
     .slice(-8)
     .map((m) => ({
       role: m.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: m.content }],
+      text: m.content.slice(0, MAX_PROMPT_LENGTH),
     }));
 
-  const currentUserTurn = {
-    role: 'user',
-    parts: [
-      {
-        text: `USER CONTEXT (from MediCare app tools):\n${JSON.stringify(contextBlock, null, 2)}\n\nUSER MESSAGE:\n${userPrompt}`,
-      },
-    ],
-  };
-
-  const models = ['gemini-3.8-flash', 'gemma-4-26b-a4b-it'];
-  let res: Response | null = null;
-  let lastStatus = 0;
-
-  for (const model of models) {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 15000);
-
-    try {
-      res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          system_instruction: {
-            parts: [{ text: SYSTEM_PROMPT }],
-          },
-          contents: [...recentHistory, currentUserTurn],
-          generationConfig: {
-            temperature: 0.7,
-            responseMimeType: 'application/json',
-          },
-        }),
-      });
-      clearTimeout(timeoutId);
-
-      if (res.ok) break;
-      lastStatus = res.status;
-    } catch {
-      clearTimeout(timeoutId);
-      res = null;
-    }
-  }
-
-  if (!res || !res.ok) {
-    return buildLocalFallbackResponse(
-      userId,
-      userPrompt,
-      medications,
-      concerns,
-      `Live Gemini is temporarily busy (${lastStatus || 'timeout'}), so MediCare's offline agent answered safely`
-    );
-  }
-
-  const data = await res.json();
-  const parts = data?.candidates?.[0]?.content?.parts || [];
-  const answerParts = parts.filter((p: any) => !p.thought && typeof p.text === 'string');
-  const rawText = (answerParts.length > 0 ? answerParts : parts)
-    .map((p: any) => p.text || '')
-    .join('\n')
-    .trim();
-
-  if (!rawText) {
-    return buildLocalFallbackResponse(
-      userId,
-      userPrompt,
-      medications,
-      concerns,
-      'Used MediCare offline agent as backup'
-    );
-  }
-
-  const cleanedJson = rawText.replace(/^```json\s*/i, '').replace(/\s*```$/i, '').trim();
-
-  let parsed: GeminiStructuredOutput | null = null;
   try {
-    parsed = JSON.parse(cleanedJson);
-  } catch {
-    const jsonMatch = cleanedJson.match(/\{[\s\S]*"reply"[\s\S]*\}/);
-    if (jsonMatch) {
-      try {
-        parsed = JSON.parse(jsonMatch[0]);
-      } catch {
-        parsed = null;
+    const { data, error } = await supabase.functions.invoke('ai-assistant', {
+      body: {
+        goal: trimmedPrompt,
+        history: recentHistory,
+      },
+    });
+
+    if (error || !data || typeof data.message !== 'string') {
+      const detail = error?.message || 'Cloud AI service unavailable';
+      return buildLocalFallbackResponse(
+        userId,
+        trimmedPrompt,
+        medications,
+        concerns,
+        `Offline fallback used (${detail})`
+      );
+    }
+
+    let validatedProposal: AIActionProposal | undefined;
+    if (data.proposal && typeof data.proposal === 'object') {
+      const validSchedules = validateProposedSchedules(
+        data.proposal.proposed_action?.schedules,
+        medications
+      );
+      if (validSchedules.length > 0 && data.proposal.user_id === userId) {
+        validatedProposal = {
+          ...(data.proposal as AIActionProposal),
+          proposed_action: { schedules: validSchedules },
+          status: 'pending',
+        };
       }
     }
-  }
 
-  if (!parsed || typeof parsed.reply !== 'string') {
-    return { message: rawText };
-  }
-
-  if (
-    parsed.should_propose_schedule &&
-    Array.isArray(parsed.proposed_schedules) &&
-    parsed.proposed_schedules.length > 0
-  ) {
-    const validSchedules = parsed.proposed_schedules.filter((s) =>
-      medications.some((m) => m.id === s.medication_id)
+    return {
+      message: data.message,
+      proposal: validatedProposal,
+      source: 'live_ai',
+    };
+  } catch {
+    return buildLocalFallbackResponse(
+      userId,
+      trimmedPrompt,
+      medications,
+      concerns,
+      'Offline fallback used (Edge Function unreachable)'
     );
-
-    if (validSchedules.length > 0) {
-      const proposalSummary = validSchedules
-        .map(
-          (s) =>
-            `• ${s.time} — ${s.medication_name} (${s.prescribed_dosage}) [${s.meal_relation.replace(/_/g, ' ')}]${s.reason ? ` — ${s.reason}` : ''}`
-        )
-        .join('\n');
-
-      const proposal: AIActionProposal = {
-        id: crypto.randomUUID(),
-        user_id: userId,
-        action_type: 'create_schedule',
-        proposed_action: { schedules: validSchedules },
-        explanation: proposalSummary,
-        status: 'pending',
-        created_at: new Date().toISOString(),
-      };
-
-      return { message: parsed.reply, proposal };
-    }
   }
-
-  return { message: parsed.reply };
 }
 
 export async function approveProposal(userId: string, proposal: AIActionProposal): Promise<void> {
   await aiTools.save_approved_reminders(userId, proposal);
+
+  const isExplicitDemo = sessionStorage.getItem('medicare_demo_mode') === 'true';
+  if (isSupabaseConfigured && !isExplicitDemo) {
+    await supabase
+      .from('ai_action_proposals')
+      .update({ status: 'approved' })
+      .eq('id', proposal.id)
+      .eq('user_id', userId);
+  }
 }
 
-export async function rejectProposal(_proposalId: string): Promise<void> {
+export async function rejectProposal(proposalId: string, userId?: string): Promise<void> {
   // Proposal rejected by user; no reminders or schedules modified
+  const isExplicitDemo = sessionStorage.getItem('medicare_demo_mode') === 'true';
+  if (isSupabaseConfigured && !isExplicitDemo && userId) {
+    await supabase
+      .from('ai_action_proposals')
+      .update({ status: 'rejected' })
+      .eq('id', proposalId)
+      .eq('user_id', userId);
+  }
 }

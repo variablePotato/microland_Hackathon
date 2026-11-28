@@ -8,32 +8,51 @@ interface BiometricResult {
 
 export const biometricService = {
   async isAvailable(): Promise<boolean> {
-    if (!Capacitor.isNativePlatform()) return true; // Available via simulation on web
+    if (!Capacitor.isNativePlatform()) {
+      // Native biometric hardware plugin is only available in Capacitor native builds
+      return false;
+    }
     try {
       const { NativeBiometric } = await import('@capgo/capacitor-native-biometric');
       const result = await NativeBiometric.isAvailable();
-      return result.isAvailable;
+      return Boolean(result.isAvailable);
     } catch {
-      return true;
+      return false;
     }
   },
 
   async verify(): Promise<BiometricResult> {
     if (!Capacitor.isNativePlatform()) {
-      return { available: true, verified: true };
+      return {
+        available: false,
+        verified: false,
+        error: 'Biometric hardware is unavailable in the web browser. Please verify using your password.',
+      };
     }
+
     try {
       const { NativeBiometric } = await import('@capgo/capacitor-native-biometric');
       const available = await NativeBiometric.isAvailable();
-      if (!available.isAvailable) return { available: false, verified: true };
+      if (!available.isAvailable) {
+        return {
+          available: false,
+          verified: false,
+          error: 'No biometric credentials are enrolled on this device. Please verify using your password.',
+        };
+      }
+
       await NativeBiometric.verifyIdentity({
-        reason: 'Verify your identity to access MediCare',
+        reason: 'Verify your identity to unlock MediCare',
         title: 'MediCare Authentication',
-        subtitle: 'Use your fingerprint to unlock',
+        subtitle: 'Use your fingerprint to unlock your session',
       });
       return { available: true, verified: true };
     } catch (err) {
-      return { available: true, verified: false, error: err instanceof Error ? err.message : 'Biometric verification failed' };
+      return {
+        available: true,
+        verified: false,
+        error: err instanceof Error ? err.message : 'Biometric verification failed or was cancelled.',
+      };
     }
   },
 };

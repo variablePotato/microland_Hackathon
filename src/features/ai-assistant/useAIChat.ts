@@ -58,7 +58,7 @@ export function useAIChat() {
   };
 
   const reject = async (proposalId: string) => {
-    await rejectProposal(proposalId);
+    await rejectProposal(proposalId, user?.id);
     setMessages((prev) =>
       prev.map((m) =>
         m.proposal?.id === proposalId

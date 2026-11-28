@@ -2,14 +2,15 @@ import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { biometricService } from '@/services/biometric';
-import { Fingerprint, Lock, Mail } from 'lucide-react';
+import { isSupabaseConfigured } from '@/services/supabase';
+import { Fingerprint, Lock, Mail, PlayCircle } from 'lucide-react';
 
 export default function Login() {
-  const [email, setEmail] = useState('sharma.senior@gmail.com');
-  const [password, setPassword] = useState('medicare123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const { signIn } = useAuth();
+  const { user, session, signIn, enterDemoMode } = useAuth();
   const navigate = useNavigate();
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -20,20 +21,32 @@ export default function Login() {
       await signIn(email, password);
       navigate('/');
     } catch (err: any) {
-      setError(err.message || 'Login failed');
+      setError(err?.message || 'Invalid email or password');
     } finally {
       setLoading(false);
     }
   };
 
-  const handleBiometricLogin = async () => {
+  const handleBiometricUnlock = async () => {
+    setError('');
+    if (!user && !session) {
+      setError('Please sign in with your email and password first. Biometrics unlock an active signed-in session.');
+      return;
+    }
+
     const result = await biometricService.verify();
     if (result.verified) {
-      await signIn('sharma.senior@gmail.com', 'medicare123');
+      sessionStorage.setItem('medicare_bio_unlocked', 'true');
       navigate('/');
     } else {
-      setError(result.error || 'Biometric authentication was not recognized');
+      setError(result.error || 'Biometric authentication failed. Please use your password.');
     }
+  };
+
+  const handleExplicitDemo = (role: 'patient' | 'caregiver') => {
+    setError('');
+    enterDemoMode(role);
+    navigate('/');
   };
 
   return (
@@ -47,8 +60,14 @@ export default function Login() {
           <p className="text-sm text-gray-500 mt-1">Elderly Medicine Adherence & Companion</p>
         </div>
 
+        {!isSupabaseConfigured && (
+          <div className="p-3 mb-4 text-xs text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-900/20 rounded-xl border border-amber-200 dark:border-amber-800">
+            Backend not configured in this environment. Use Explicit Demo Mode below to preview locally.
+          </div>
+        )}
+
         {error && (
-          <div className="p-3 mb-4 text-sm text-red-600 bg-red-50 dark:bg-red-900/20 rounded-xl border border-red-200">
+          <div className="p-3 mb-4 text-sm text-red-600 bg-red-50 dark:bg-red-900/20 rounded-xl border border-red-200 dark:border-red-800">
             {error}
           </div>
         )}
@@ -64,8 +83,9 @@ export default function Login() {
                 type="email"
                 required
                 className="input-field pl-11"
+                placeholder="you@example.com"
                 value={email}
-                onChange={e => setEmail(e.target.value)}
+                onChange={(e) => setEmail(e.target.value)}
               />
             </div>
           </div>
@@ -80,8 +100,9 @@ export default function Login() {
                 type="password"
                 required
                 className="input-field pl-11"
+                placeholder="Enter your password"
                 value={password}
-                onChange={e => setPassword(e.target.value)}
+                onChange={(e) => setPassword(e.target.value)}
               />
             </div>
           </div>
@@ -95,21 +116,40 @@ export default function Login() {
           </button>
         </form>
 
-        <div className="mt-5">
+        <div className="mt-5 space-y-2.5">
           <div className="relative flex py-2 items-center">
             <div className="flex-grow border-t border-gray-200 dark:border-gray-700"></div>
-            <span className="flex-shrink mx-4 text-xs text-gray-400 uppercase tracking-wider">or fast unlock</span>
+            <span className="flex-shrink mx-4 text-xs text-gray-400 uppercase tracking-wider">session & demo</span>
             <div className="flex-grow border-t border-gray-200 dark:border-gray-700"></div>
           </div>
 
           <button
             type="button"
-            onClick={handleBiometricLogin}
-            className="w-full mt-2 py-3 rounded-xl border-2 border-dashed border-medicare/50 hover:border-medicare text-medicare hover:bg-medicare/5 flex items-center justify-center gap-2 font-medium transition-all"
+            onClick={handleBiometricUnlock}
+            className="w-full py-2.5 rounded-xl border-2 border-dashed border-medicare/50 hover:border-medicare text-medicare hover:bg-medicare/5 flex items-center justify-center gap-2 font-medium text-sm transition-all"
           >
-            <Fingerprint size={22} />
-            Biometric Fingerprint Login
+            <Fingerprint size={20} />
+            Unlock Active Session with Biometrics
           </button>
+
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => handleExplicitDemo('patient')}
+              className="btn-secondary py-2 px-3 text-xs flex items-center justify-center gap-1.5"
+            >
+              <PlayCircle size={15} />
+              Demo (Patient)
+            </button>
+            <button
+              type="button"
+              onClick={() => handleExplicitDemo('caregiver')}
+              className="btn-secondary py-2 px-3 text-xs flex items-center justify-center gap-1.5"
+            >
+              <PlayCircle size={15} />
+              Demo (Caregiver)
+            </button>
+          </div>
         </div>
 
         <p className="text-center text-sm text-gray-500 mt-6">

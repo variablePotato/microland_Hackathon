@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { biometricService } from '@/services/biometric';
@@ -6,10 +6,19 @@ import { caregiverService } from '@/features/caregiver/caregiverService';
 import { Fingerprint, Moon, Sun, Monitor, Users, ShieldCheck } from 'lucide-react';
 
 export default function Profile() {
-  const { profile, updateProfile } = useAuth();
+  const { user, profile, updateProfile } = useAuth();
   const { theme, setTheme } = useTheme();
-  const [bioActive, setBioActive] = useState(profile?.biometric_enabled ?? true);
+  const [bioActive, setBioActive] = useState(Boolean(profile?.biometric_enabled));
+  const [bioHardwareAvailable, setBioHardwareAvailable] = useState(true);
   const [inviteCode, setInviteCode] = useState('');
+
+  useEffect(() => {
+    setBioActive(Boolean(profile?.biometric_enabled));
+  }, [profile?.biometric_enabled]);
+
+  useEffect(() => {
+    biometricService.isAvailable().then(setBioHardwareAvailable);
+  }, []);
 
   const handleToggleBio = async () => {
     const next = !bioActive;
@@ -18,7 +27,8 @@ export default function Profile() {
   };
 
   const handleGenerateCaregiverInvite = async () => {
-    const code = await caregiverService.generateInviteCode();
+    if (!user) return;
+    const code = await caregiverService.generateInviteCode(user.id);
     setInviteCode(code);
   };
 
@@ -51,6 +61,7 @@ export default function Profile() {
         </h3>
         <p className="text-sm text-gray-500">
           Enforce Android native fingerprint or biometric authentication when accessing medication schedules and doses.
+          {!bioHardwareAvailable && ' (On web browsers without native biometrics, your account password will be required as fallback.)'}
         </p>
 
         <div className="flex items-center justify-between p-4 rounded-xl bg-gray-50 dark:bg-gray-700/50">

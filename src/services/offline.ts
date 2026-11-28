@@ -112,6 +112,26 @@ class OfflineService {
       if (idx >= 0) { queue[idx].synced = true; localStorage.setItem('medicare_sync_queue', JSON.stringify(queue)); }
     }
   }
+
+  async clearUserCache(): Promise<void> {
+    const sensitiveKeys = [
+      'medicare_medications',
+      'medicare_schedules',
+      'medicare_dose_logs',
+      'medicare_caregiver_links',
+      'medicare_sync_queue',
+      'medicare_gemini_api_key',
+    ];
+    for (const key of sensitiveKeys) {
+      localStorage.removeItem(key);
+    }
+    if (this.db) {
+      const tables = ['medications', 'schedules', 'dose_logs', 'sync_queue'];
+      for (const table of tables) {
+        await this.db.execute({ database: DB_NAME, statements: `DELETE FROM ${table}` });
+      }
+    }
+  }
 }
 
 export const offlineService = new OfflineService();
