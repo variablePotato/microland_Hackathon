@@ -1,6 +1,5 @@
 // ============================================================
 // MediCare — TypeScript Type Definitions
-<<<<<<< HEAD
 // Maps directly to Supabase PostgreSQL schema (001 + 002)
 // ============================================================
 
@@ -10,37 +9,25 @@ export type CaregiverPermissionLevel = 'primary' | 'secondary' | 'read_only';
 export type DoseStatus = 'pending' | 'taken' | 'skipped' | 'missed';
 export type TimeSlot = 'morning' | 'afternoon' | 'evening' | 'night';
 
-=======
-// Maps directly to Supabase PostgreSQL schema
-// ============================================================
-
->>>>>>> origin/production
 // --- User Profile ---
 export interface Profile {
   id: string;
   full_name: string;
-<<<<<<< HEAD
   role: UserRole;
   caregiver_code?: string;
   phone?: string;
   emergency_contact_name?: string;
   emergency_contact_phone?: string;
   preferred_language: SupportedLanguage;
-=======
-  role: 'patient' | 'caregiver';
->>>>>>> origin/production
   avatar_url?: string;
   theme: 'light' | 'dark' | 'system';
   timezone: string;
   biometric_enabled: boolean;
-<<<<<<< HEAD
   quiet_hours_start: string; // HH:MM
   quiet_hours_end: string;   // HH:MM
   reminder_limit: number;
   grace_period_minutes: number;
   pin_hash?: string;
-=======
->>>>>>> origin/production
   created_at: string;
   updated_at: string;
 }
@@ -55,10 +42,7 @@ export interface Medication {
   form: 'tablet' | 'capsule' | 'syrup' | 'injection' | 'drops' | 'inhaler' | 'other';
   quantity_remaining: number;
   refill_threshold: number;
-<<<<<<< HEAD
   daily_dosage_units?: number;
-=======
->>>>>>> origin/production
   instructions?: string;
   prescribed_by?: string;
   color?: string;
@@ -78,10 +62,7 @@ export interface MedicationSchedule {
   start_date: string;
   end_date?: string;
   meal_relation?: 'before_meal' | 'after_meal' | 'with_meal' | 'empty_stomach' | 'any';
-<<<<<<< HEAD
   reminder_enabled?: boolean;
-=======
->>>>>>> origin/production
   is_active: boolean;
   created_at: string;
   // Joined fields
@@ -92,7 +73,6 @@ export interface MedicationSchedule {
 export interface DoseLog {
   id: string;
   schedule_id: string;
-<<<<<<< HEAD
   scheduled_for: string; // ISO or YYYY-MM-DDTHH:MM:SS
   status: DoseStatus;
   marked_at?: string;
@@ -104,13 +84,6 @@ export interface DoseLog {
   action_source?: 'manual' | 'voice' | 'caregiver' | 'auto_missed';
   created_at: string;
   updated_at?: string;
-=======
-  scheduled_for: string; // ISO datetime
-  status: 'pending' | 'taken' | 'skipped' | 'missed';
-  marked_at?: string;
-  notes?: string;
-  created_at: string;
->>>>>>> origin/production
   // Joined fields
   schedule?: MedicationSchedule;
 }
@@ -121,22 +94,16 @@ export interface CaregiverLink {
   patient_id: string;
   caregiver_id: string;
   permission_status: 'pending' | 'approved' | 'rejected';
-<<<<<<< HEAD
   permission_level: CaregiverPermissionLevel;
   initiated_by: UserRole;
   invite_code?: string;
   created_at: string;
   updated_at?: string;
-=======
-  invite_code?: string;
-  created_at: string;
->>>>>>> origin/production
   // Joined
   patient?: Profile;
   caregiver?: Profile;
 }
 
-<<<<<<< HEAD
 // --- Refill History ---
 export interface RefillHistoryEntry {
   id: string;
@@ -218,8 +185,6 @@ export interface VoiceInteractionEntry {
   created_at: string;
 }
 
-=======
->>>>>>> origin/production
 // --- AI Action Proposal ---
 export interface AIActionProposal {
   id: string;
@@ -245,7 +210,6 @@ export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
-<<<<<<< HEAD
   language?: SupportedLanguage;
   toolUsed?: string;
   proposal?: AIActionProposal;
@@ -299,36 +263,6 @@ export interface RefillForecast {
   daysRemaining: number | null;
   expectedRefillDate: string | null;
   isLowStock: boolean;
-=======
-  proposal?: AIActionProposal;
-  timestamp: string;
-}
-
-// --- Dashboard Stats ---
-export interface DashboardStats {
-  totalMedications: number;
-  todayDoses: number;
-  dosesTaken: number;
-  dosesMissed: number;
-  dosesPending: number;
-  adherencePercent: number;
-  lowStockMeds: Medication[];
-  nextDose?: {
-    medication: Medication;
-    schedule: MedicationSchedule;
-    scheduledFor: string;
-  };
-}
-
-// --- Adherence Data ---
-export interface AdherenceData {
-  date: string;
-  taken: number;
-  missed: number;
-  skipped: number;
-  total: number;
-  percent: number;
->>>>>>> origin/production
 }
 
 // --- Safety Concern ---

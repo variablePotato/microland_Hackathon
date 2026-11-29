@@ -1,15 +1,11 @@
-import React, { useEffect } from 'react';
-<<<<<<< HEAD
-import { Routes, Route, Navigate } from 'react-router-dom';
-=======
-import { Routes, Route } from 'react-router-dom';
->>>>>>> origin/production
+import React, { useEffect, useRef } from 'react';
+import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from './contexts/AuthContext';
 import { offlineService } from './services/offline';
 import { fcmService } from './services/fcm';
+import { initCapacitorShell } from './services/capacitor';
 import ProtectedRoute from './components/ProtectedRoute';
 import Layout from './components/Layout';
-<<<<<<< HEAD
 import PortalLanding from './pages/PortalLanding';
 import Login from './pages/Login';
 import Register from './pages/Register';
@@ -25,25 +21,31 @@ import Refills from './pages/Refills';
 import AIAssistant from './pages/AIAssistant';
 import PatientProfile from './pages/PatientProfile';
 import CaregiverProfile from './pages/CaregiverProfile';
-=======
-import Login from './pages/Login';
-import Register from './pages/Register';
-import Dashboard from './pages/Dashboard';
-import Medicines from './pages/Medicines';
-import Schedule from './pages/Schedule';
-import History from './pages/History';
-import Refills from './pages/Refills';
-import AIAssistant from './pages/AIAssistant';
-import Profile from './pages/Profile';
-import CaregiverLink from './pages/CaregiverLink';
->>>>>>> origin/production
 
 export default function App() {
-  const { user } = useAuth();
+  const { user, portal } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const locationRef = useRef(location.pathname);
+  const portalRef = useRef(portal);
+
+  locationRef.current = location.pathname;
+  portalRef.current = portal;
 
   useEffect(() => {
     offlineService.init();
   }, []);
+
+  useEffect(() => {
+    return initCapacitorShell({
+      getCurrentPath: () => locationRef.current,
+      onNavigateBack: () => navigate(-1),
+      onNotificationTap: () => {
+        const target = portalRef.current === 'caregiver' ? '/caregiver/alerts' : '/patient';
+        navigate(target);
+      },
+    });
+  }, [navigate]);
 
   useEffect(() => {
     if (user) {
@@ -53,7 +55,6 @@ export default function App() {
 
   return (
     <Routes>
-<<<<<<< HEAD
       {/* Root Portal Launcher */}
       <Route path="/" element={<PortalLanding />} />
       <Route path="/login" element={<Navigate to="/patient/login" replace />} />
@@ -103,34 +104,13 @@ export default function App() {
                 <Route path="/voice" element={<AIAssistant />} />
                 <Route path="/profile" element={<CaregiverProfile />} />
                 <Route path="*" element={<Navigate to="/caregiver" replace />} />
-=======
-      <Route path="/login" element={<Login />} />
-      <Route path="/register" element={<Register />} />
-      <Route
-        path="/*"
-        element={
-          <ProtectedRoute>
-            <Layout>
-              <Routes>
-                <Route path="/" element={<Dashboard />} />
-                <Route path="/medicines" element={<Medicines />} />
-                <Route path="/schedule" element={<Schedule />} />
-                <Route path="/history" element={<History />} />
-                <Route path="/refills" element={<Refills />} />
-                <Route path="/ai-assistant" element={<AIAssistant />} />
-                <Route path="/caregiver" element={<CaregiverLink />} />
-                <Route path="/profile" element={<Profile />} />
->>>>>>> origin/production
               </Routes>
             </Layout>
           </ProtectedRoute>
         }
       />
-<<<<<<< HEAD
 
       <Route path="*" element={<Navigate to="/" replace />} />
-=======
->>>>>>> origin/production
     </Routes>
   );
 }

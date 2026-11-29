@@ -1,7 +1,10 @@
 // ============================================================
-// MediCare Multilingual Voice Service (Web Speech API: TTS + STT)
+// MediCare Multilingual Voice Service
+// Web: Web Speech API (TTS + STT)
+// Native Mobile (Capacitor): Native Android/iOS TTS + STT plugins
 // Supports English, Hindi (hi-IN), and Hinglish code-switching
 // ============================================================
+import { Capacitor } from '@capacitor/core';
 import type { SupportedLanguage } from '@/types';
 
 const HINGLISH_KEYWORDS = [
@@ -37,13 +40,17 @@ export function cleanTextForSpeech(text: string): string {
 }
 
 export function isSpeechSynthesisSupported(): boolean {
+  if (Capacitor.isNativePlatform()) return true;
   return typeof window !== 'undefined' && 'speechSynthesis' in window;
 }
 
 export function isSpeechRecognitionSupported(): boolean {
+  if (Capacitor.isNativePlatform()) return true;
   if (typeof window === 'undefined') return false;
   return Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
 }
+
+let nativeSpeechToken = 0;
 
 export function speakText(
   text: string,
@@ -54,6 +61,41 @@ export function speakText(
     onEnd?: () => void;
   }
 ): void {
+  const cleaned = cleanTextForSpeech(text);
+  if (!cleaned) {
+    options?.onEnd?.();
+    return;
+  }
+
+  const lang = options?.language || detectLanguage(cleaned);
+
+  if (Capacitor.isNativePlatform()) {
+    const token = ++nativeSpeechToken;
+    const ttsLang = lang === 'hi' ? 'hi-IN' : lang === 'hinglish' ? 'en-IN' : 'en-US';
+    (async () => {
+      try {
+        const { TextToSpeech } = await import('@capacitor-community/text-to-speech');
+        await TextToSpeech.stop().catch(() => {});
+        if (token !== nativeSpeechToken) return;
+        await TextToSpeech.speak({
+          text: cleaned,
+          lang: ttsLang,
+          rate: options?.rate ?? 0.9,
+          pitch: options?.pitch ?? 1.0,
+          volume: 1.0,
+          category: 'ambient',
+        });
+      } catch (err) {
+        console.warn('Native TTS unavailable:', err);
+      } finally {
+        if (token === nativeSpeechToken) {
+          options?.onEnd?.();
+        }
+      }
+    })();
+    return;
+  }
+
   if (!isSpeechSynthesisSupported()) {
     options?.onEnd?.();
     return;
@@ -61,13 +103,6 @@ export function speakText(
 
   try {
     window.speechSynthesis.cancel();
-    const cleaned = cleanTextForSpeech(text);
-    if (!cleaned) {
-      options?.onEnd?.();
-      return;
-    }
-
-    const lang = options?.language || detectLanguage(cleaned);
     const utterance = new SpeechSynthesisUtterance(cleaned);
     utterance.rate = options?.rate ?? 0.9; // Clear, unhurried pace for seniors
     utterance.pitch = options?.pitch ?? 1.0;
@@ -106,12 +141,21 @@ export function speakText(
 }
 
 export function stopSpeaking(): void {
+  if (Capacitor.isNativePlatform()) {
+    nativeSpeechToken++;
+    import('@capacitor-community/text-to-speech')
+      .then(({ TextToSpeech }) => TextToSpeech.stop().catch(() => {}))
+      .catch(() => {});
+    return;
+  }
   if (isSpeechSynthesisSupported()) {
     window.speechSynthesis.cancel();
   }
 }
 
 let activeRecognition: any = null;
+let nativeListeningSession = 0;
+let nativeStoppedByUser = false;
 
 export function startListening(callbacks: {
   lang?: 'en-IN' | 'hi-IN' | 'en-US';
@@ -120,6 +164,71 @@ export function startListening(callbacks: {
   onEnd?: () => void;
   onError?: (error: string) => void;
 }): boolean {
+  if (Capacitor.isNativePlatform()) {
+    stopListening();
+    const sessionId = ++nativeListeningSession;
+    nativeStoppedByUser = false;
+
+    (async () => {
+      try {
+        const { SpeechRecognition } = await import('@capacitor-community/speech-recognition');
+        const avail = await SpeechRecognition.available();
+        if (sessionId !== nativeListeningSession) return;
+        if (!avail.available) {
+          callbacks.onError?.(
+            'Speech recognition service is unavailable on this device. Please type your question.'
+          );
+          callbacks.onEnd?.();
+          return;
+        }
+
+        const perms = await SpeechRecognition.checkPermissions();
+        if (perms.speechRecognition !== 'granted') {
+          const req = await SpeechRecognition.requestPermissions();
+          if (req.speechRecognition !== 'granted') {
+            callbacks.onError?.('Microphone permission was denied. Please allow microphone access.');
+            callbacks.onEnd?.();
+            return;
+          }
+        }
+        if (sessionId !== nativeListeningSession) return;
+
+        const result = await SpeechRecognition.start({
+          language: callbacks.lang || 'en-IN',
+          maxResults: 1,
+          partialResults: false,
+          popup: false,
+        });
+        if (sessionId !== nativeListeningSession) return;
+
+        const transcript = result.matches?.[0]?.trim();
+        if (transcript) {
+          callbacks.onResult(transcript);
+        } else if (!nativeStoppedByUser) {
+          callbacks.onError?.('I did not hear anything. Please tap the mic and speak clearly.');
+        }
+        callbacks.onEnd?.();
+      } catch (err: any) {
+        if (sessionId !== nativeListeningSession) return;
+        const rawMsg = String(err?.message || err || '');
+        if (!nativeStoppedByUser) {
+          const lower = rawMsg.toLowerCase();
+          const friendly = lower.includes('permission')
+            ? 'Microphone permission was denied. Please allow microphone access.'
+            : lower.includes('no match') || lower.includes('no speech')
+            ? 'I did not hear anything. Please tap the mic and speak clearly.'
+            : lower.includes('not available')
+            ? 'Speech recognition service is unavailable on this device. Please type your question.'
+            : `Voice error: ${rawMsg || 'Could not listen right now.'}`;
+          callbacks.onError?.(friendly);
+        }
+        callbacks.onEnd?.();
+      }
+    })();
+
+    return true;
+  }
+
   if (!isSpeechRecognitionSupported()) {
     callbacks.onError?.('Voice recognition is not supported in this browser. Try Chrome or Edge.');
     return false;
@@ -183,6 +292,14 @@ export function startListening(callbacks: {
 }
 
 export function stopListening(): void {
+  if (Capacitor.isNativePlatform()) {
+    nativeStoppedByUser = true;
+    nativeListeningSession++;
+    import('@capacitor-community/speech-recognition')
+      .then(({ SpeechRecognition }) => SpeechRecognition.stop().catch(() => {}))
+      .catch(() => {});
+    return;
+  }
   if (activeRecognition) {
     try {
       activeRecognition.stop();

@@ -9,13 +9,19 @@ const config: CapacitorConfig = {
   },
   plugins: {
     SplashScreen: {
-      launchShowDuration: 2000,
-      backgroundColor: '#0ea5e9',
+      launchShowDuration: 1500,
+      launchAutoHide: true,
+      backgroundColor: '#0f766e',
       showSpinner: false,
+    },
+    StatusBar: {
+      overlaysWebView: false,
+      style: 'LIGHT',
+      backgroundColor: '#ffffff',
     },
     LocalNotifications: {
       smallIcon: 'ic_stat_pill',
-      iconColor: '#0ea5e9',
+      iconColor: '#0f766e',
     },
   },
 };

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Mic, MicOff, Volume2, VolumeX, X, Check, MessageCircleHeart } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
+import { Mic, MicOff, Volume2, VolumeX, X, Check, MessageCircleHeart, Send } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   getAIResponse,
@@ -22,11 +23,13 @@ interface VoiceCompanionProps {
 
 export default function VoiceCompanion({ onDataChanged, targetPatient }: VoiceCompanionProps) {
   const { user, profile, selectedPatientId } = useAuth();
+  const location = useLocation();
   const [open, setOpen] = useState(false);
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [thinking, setThinking] = useState(false);
   const [transcript, setTranscript] = useState('');
+  const [textQuery, setTextQuery] = useState('');
   const [listenLang, setListenLang] = useState<'en-IN' | 'hi-IN'>('en-IN');
   const [replyLang, setReplyLang] = useState<SupportedLanguage>(
     profile?.preferred_language || 'en'
@@ -38,7 +41,7 @@ export default function VoiceCompanion({ onDataChanged, targetPatient }: VoiceCo
     'Tap the microphone and speak in English, Hindi, or Hinglish — e.g. "Aaj ka medicine schedule batao" or "Have I taken my morning medicine?"'
   );
 
-  if (!user || !profile) return null;
+  if (!user || !profile || location.pathname.endsWith('/voice')) return null;
 
   const activePatientId =
     profile.role === 'caregiver' ? selectedPatientId || targetPatient?.id || user.id : user.id;
@@ -153,9 +156,9 @@ export default function VoiceCompanion({ onDataChanged, targetPatient }: VoiceCo
   };
 
   return (
-    <div className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-50 flex flex-col items-end gap-3">
+    <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 right-4 md:right-6 z-50 flex flex-col items-end gap-3">
       {open && (
-        <div className="w-[calc(100vw-2rem)] sm:w-96 rounded-2xl bg-white dark:bg-stone-900 border-2 border-teal-700 shadow-2xl p-5 space-y-4">
+        <div className="w-[calc(100vw-2rem)] sm:w-96 max-h-[75vh] overflow-y-auto rounded-2xl bg-white dark:bg-stone-900 border-2 border-teal-700 shadow-2xl p-5 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
               <div className="w-10 h-10 rounded-xl bg-teal-700 text-white flex items-center justify-center">
@@ -261,15 +264,46 @@ export default function VoiceCompanion({ onDataChanged, targetPatient }: VoiceCo
             </button>
           </div>
 
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!textQuery.trim() || thinking) return;
+              const q = textQuery.trim();
+              setTextQuery('');
+              handleVoiceCommand(q);
+            }}
+            className="flex gap-2"
+          >
+            <input
+              type="text"
+              value={textQuery}
+              onChange={(e) => setTextQuery(e.target.value)}
+              placeholder="Or type a question..."
+              className="input-field flex-1 min-h-[44px] py-2 text-sm"
+            />
+            <button
+              type="submit"
+              disabled={!textQuery.trim() || thinking}
+              className="px-3.5 min-h-[44px] rounded-xl bg-slate-100 dark:bg-stone-800 text-slate-800 dark:text-stone-100 font-bold disabled:opacity-40 flex items-center justify-center"
+              aria-label="Send question"
+            >
+              <Send size={18} />
+            </button>
+          </form>
+
           <button
             onClick={handleToggleMic}
             disabled={!isSpeechRecognitionSupported() || thinking}
-            className={`w-full py-4 px-4 rounded-xl font-bold text-lg text-white flex items-center justify-center gap-2.5 ${
+            className={`w-full py-4 px-4 rounded-xl font-bold text-lg text-white flex items-center justify-center gap-2.5 touch-manipulation ${
               listening ? 'bg-rose-700 hover:bg-rose-800' : 'bg-teal-700 hover:bg-teal-800'
             } disabled:opacity-50`}
           >
             {listening ? <MicOff size={22} /> : <Mic size={22} />}
-            {listening ? 'Listening... Tap to Stop' : 'Tap & Speak'}
+            {listening
+              ? 'Listening... Tap to Stop'
+              : isSpeechRecognitionSupported()
+              ? 'Tap & Speak'
+              : 'Mic Unavailable in This Browser'}
           </button>
         </div>
       )}

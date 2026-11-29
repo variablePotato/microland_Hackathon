@@ -1,17 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { caregiverService } from './caregiverService';
-<<<<<<< HEAD
 import type { CaregiverLink, CaregiverPermissionLevel } from '@/types';
 
 export function useCaregiverLinks() {
   const { user, profile } = useAuth();
-=======
-import type { CaregiverLink } from '@/types';
-
-export function useCaregiverLinks() {
-  const { user } = useAuth();
->>>>>>> origin/production
   const [links, setLinks] = useState<CaregiverLink[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -28,7 +21,6 @@ export function useCaregiverLinks() {
 
   useEffect(() => {
     refresh();
-<<<<<<< HEAD
     const onUpdated = () => refresh();
     window.addEventListener('medicare:data-updated', onUpdated);
     return () => window.removeEventListener('medicare:data-updated', onUpdated);
@@ -70,20 +62,6 @@ export function useCaregiverLinks() {
   const updatePermission = async (linkId: string, level: CaregiverPermissionLevel) => {
     if (!user) return;
     await caregiverService.updatePermissionLevel(linkId, user.id, level);
-=======
-  }, [refresh]);
-
-  const generateInvite = async () => {
-    if (!user) return '';
-    const code = await caregiverService.generateInviteCode(user.id);
-    await refresh();
-    return code;
-  };
-
-  const acceptInvite = async (code: string) => {
-    if (!user) return;
-    await caregiverService.acceptInvite(code, user.id);
->>>>>>> origin/production
     await refresh();
   };
 
@@ -92,7 +70,6 @@ export function useCaregiverLinks() {
     await refresh();
   };
 
-<<<<<<< HEAD
   return {
     links,
     loading,
@@ -103,7 +80,4 @@ export function useCaregiverLinks() {
     updatePermission,
     removeLink,
   };
-=======
-  return { links, loading, refresh, generateInvite, acceptInvite, removeLink };
->>>>>>> origin/production
 }

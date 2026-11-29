@@ -81,6 +81,13 @@ class OfflineService {
   }
 
   async getCachedDoseLogs(): Promise<DoseLog[]> {
+    if (this.db) {
+      try {
+        const result = await this.db.query({ database: DB_NAME, statement: 'SELECT data FROM dose_logs', values: [] });
+        const rows = (result.values || []).map((r: any) => JSON.parse(r.data));
+        if (rows.length > 0) return rows;
+      } catch {}
+    }
     return JSON.parse(localStorage.getItem('medicare_dose_logs') || '[]');
   }
 

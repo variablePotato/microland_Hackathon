@@ -8,9 +8,9 @@ export default function OfflineBanner() {
   if (isOnline) return null;
 
   return (
-    <div className="fixed top-0 left-0 right-0 z-[60] bg-amber-500 text-white text-center py-1.5 text-sm font-medium flex items-center justify-center gap-2">
-      <WifiOff size={16} />
-      You're offline — cached data is shown. Changes will sync when you reconnect.
+    <div className="fixed top-16 left-0 right-0 z-40 bg-amber-500 text-white text-center px-3 py-1.5 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 shadow-sm">
+      <WifiOff size={15} className="shrink-0" />
+      <span className="truncate">Offline mode — cached data shown. Syncs automatically when online.</span>
     </div>
   );
 }
