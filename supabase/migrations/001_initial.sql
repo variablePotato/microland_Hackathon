@@ -61,12 +61,6 @@ CREATE TABLE medications (
 
 ALTER TABLE medications ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "Users can manage own medications" ON medications FOR ALL USING (auth.uid() = user_id);
-<<<<<<< HEAD
-=======
-CREATE POLICY "Caregivers can view patient medications" ON medications FOR SELECT USING (
-  EXISTS (SELECT 1 FROM caregiver_links WHERE caregiver_id = auth.uid() AND patient_id = medications.user_id AND permission_status = 'approved')
-);
->>>>>>> origin/production
 
 -- =====================
 -- 3. MEDICATION SCHEDULES
@@ -123,12 +117,9 @@ CREATE TABLE caregiver_links (
 ALTER TABLE caregiver_links ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "Users can view their links" ON caregiver_links FOR SELECT USING (auth.uid() = patient_id OR auth.uid() = caregiver_id);
 CREATE POLICY "Patients can manage their links" ON caregiver_links FOR ALL USING (auth.uid() = patient_id);
-<<<<<<< HEAD
 CREATE POLICY "Caregivers can view patient medications" ON medications FOR SELECT USING (
   EXISTS (SELECT 1 FROM caregiver_links WHERE caregiver_id = auth.uid() AND patient_id = medications.user_id AND permission_status = 'approved')
 );
-=======
->>>>>>> origin/production
 
 -- =====================
 -- 6. AI ACTION PROPOSALS

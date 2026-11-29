@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 import React, { useEffect, useState, useCallback } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
@@ -8,24 +7,18 @@ import { appNotificationService } from '@/features/notifications/appNotification
 import { notificationService, REMINDER_INTERVAL_MINUTES } from '@/services/notifications';
 import type { CaregiverLink, DoseLog } from '@/types';
 import Navbar from './Navbar';
-import Sidebar, { patientNavItems } from './Sidebar';
+import Sidebar, { patientNavItems, caregiverMobileNavItems } from './Sidebar';
 import OfflineBanner from './OfflineBanner';
 import ReminderAlertModal from './ReminderAlertModal';
 import VoiceCompanion from './VoiceCompanion';
-=======
-import React, { useState } from 'react';
-import Navbar from './Navbar';
-import Sidebar from './Sidebar';
-import OfflineBanner from './OfflineBanner';
->>>>>>> origin/production
+import { Users } from 'lucide-react';
 
 interface LayoutProps {
   children: React.ReactNode;
 }
 
 export default function Layout({ children }: LayoutProps) {
-<<<<<<< HEAD
-  const { portal, user, profile, selectedPatientId } = useAuth();
+  const { portal, user, profile, selectedPatientId, setSelectedPatientId } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [dueDose, setDueDose] = useState<DoseLog | null>(null);
   const [reminderRound, setReminderRound] = useState(1);
@@ -133,6 +126,9 @@ export default function Layout({ children }: LayoutProps) {
   const activePatientProfile =
     connectedPatients.find((l) => l.patient_id === selectedPatientId)?.patient || null;
 
+  const mobileNavItems = isCaregiver ? caregiverMobileNavItems : patientNavItems;
+  const mobileNavRoot = isCaregiver ? '/caregiver' : '/patient';
+
   return (
     <div className="min-h-screen bg-[#f8faf9] dark:bg-stone-950">
       <OfflineBanner />
@@ -149,34 +145,61 @@ export default function Layout({ children }: LayoutProps) {
           unreadAlerts={unreadAlerts}
         />
 
-        <main className="flex-1 p-4 md:p-6 lg:p-8 md:ml-64 mt-16 pb-28 md:pb-12">
-          <div className="max-w-7xl mx-auto">{children}</div>
+        <main className="flex-1 p-4 md:p-6 lg:p-8 md:ml-64 mt-16 pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-12">
+          <div className="max-w-7xl mx-auto">
+            {isCaregiver && connectedPatients.length > 0 && (
+              <div className="lg:hidden mb-4 flex items-center gap-2 bg-white dark:bg-stone-900 border border-slate-200 dark:border-stone-800 rounded-xl px-3 py-2.5 shadow-sm">
+                <Users size={18} className="text-teal-700 dark:text-teal-400 shrink-0" />
+                <span className="text-xs font-bold text-slate-500 dark:text-stone-400 shrink-0">
+                  Patient:
+                </span>
+                <select
+                  value={selectedPatientId || ''}
+                  onChange={(e) => setSelectedPatientId(e.target.value || null)}
+                  className="flex-1 min-w-0 bg-transparent text-sm font-bold text-slate-900 dark:text-white outline-none cursor-pointer truncate"
+                  aria-label="Select patient"
+                >
+                  {connectedPatients.map((link) => (
+                    <option key={link.id} value={link.patient_id} className="dark:bg-stone-900">
+                      {link.patient?.full_name || 'Patient'} ({link.permission_level.replace('_', ' ')})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {children}
+          </div>
         </main>
       </div>
 
-      {!isCaregiver && (
-        <nav className="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-white dark:bg-stone-900 border-t-2 border-slate-200 dark:border-stone-800 grid grid-cols-5 h-16">
-          {patientNavItems.map(({ to, icon: Icon, label }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={to === '/patient'}
-              className={({ isActive }) =>
-                `flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${
-                  isActive
-                    ? 'text-teal-700 dark:text-teal-300 bg-teal-50/60 dark:bg-teal-950/30'
-                    : 'text-slate-600 dark:text-stone-400'
-                }`
-              }
-            >
+      <nav className="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-white dark:bg-stone-900 border-t-2 border-slate-200 dark:border-stone-800 grid grid-cols-5 pb-safe">
+        {mobileNavItems.map(({ to, icon: Icon, label }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={to === mobileNavRoot}
+            className={({ isActive }) =>
+              `relative flex flex-col items-center justify-center h-16 gap-0.5 text-[11px] font-bold touch-manipulation ${
+                isActive
+                  ? 'text-teal-700 dark:text-teal-300 bg-teal-50/60 dark:bg-teal-950/30'
+                  : 'text-slate-600 dark:text-stone-400'
+              }`
+            }
+          >
+            <span className="relative">
               <Icon size={20} />
-              <span className="truncate max-w-full px-1">
-                {label.replace('My ', '').replace(' Assistant', '')}
-              </span>
-            </NavLink>
-          ))}
-        </nav>
-      )}
+              {to === '/caregiver/alerts' && unreadAlerts > 0 && (
+                <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-extrabold flex items-center justify-center">
+                  {unreadAlerts}
+                </span>
+              )}
+            </span>
+            <span className="truncate max-w-full px-1">
+              {label.replace('My ', '').replace(' Assistant', '')}
+            </span>
+          </NavLink>
+        ))}
+      </nav>
 
       {!isCaregiver && (
         <ReminderAlertModal
@@ -191,22 +214,6 @@ export default function Layout({ children }: LayoutProps) {
       )}
 
       <VoiceCompanion onDataChanged={notifyDataUpdated} targetPatient={activePatientProfile} />
-=======
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-
-  return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
-      <OfflineBanner />
-      <Navbar onMenuToggle={() => setSidebarOpen(!sidebarOpen)} />
-      <div className="flex">
-        <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
-        <main className="flex-1 p-4 md:p-6 lg:p-8 md:ml-64 mt-16">
-          <div className="max-w-7xl mx-auto">
-            {children}
-          </div>
-        </main>
-      </div>
->>>>>>> origin/production
     </div>
   );
 }

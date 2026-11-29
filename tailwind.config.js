@@ -6,7 +6,6 @@ export default {
     extend: {
       colors: {
         primary: {
-<<<<<<< HEAD
           50: '#f0fdfa',
           100: '#ccfbf1',
           200: '#99f6e4',
@@ -30,31 +29,6 @@ export default {
       },
       fontFamily: {
         sans: ['Plus Jakarta Sans', 'Inter', 'system-ui', 'sans-serif'],
-=======
-          50: '#eff6ff',
-          100: '#dbeafe',
-          200: '#bfdbfe',
-          300: '#93c5fd',
-          400: '#60a5fa',
-          500: '#3b82f6',
-          600: '#2563eb',
-          700: '#1d4ed8',
-          800: '#1e40af',
-          900: '#1e3a8a',
-        },
-        medicare: {
-          light: '#f0f9ff',
-          DEFAULT: '#0ea5e9',
-          dark: '#0369a1',
-          accent: '#06b6d4',
-          success: '#10b981',
-          warning: '#f59e0b',
-          danger: '#ef4444',
-        },
-      },
-      fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
->>>>>>> origin/production
       },
     },
   },

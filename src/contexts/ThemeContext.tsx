@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { syncNativeStatusBar } from '@/services/capacitor';
 
 type Theme = 'light' | 'dark' | 'system';
 
@@ -31,6 +32,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     setResolvedTheme(resolved);
     document.documentElement.classList.toggle('dark', resolved === 'dark');
     localStorage.setItem('medicare-theme', theme);
+    syncNativeStatusBar(resolved);
   }, [theme]);
 
   useEffect(() => {
@@ -40,6 +42,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       const resolved = getResolvedTheme('system');
       setResolvedTheme(resolved);
       document.documentElement.classList.toggle('dark', resolved === 'dark');
+      syncNativeStatusBar(resolved);
     };
     mq.addEventListener('change', handler);
     return () => mq.removeEventListener('change', handler);
